@@ -943,20 +943,13 @@ class KSVideo(KSBaseUploader):
                 kuaishou_logger.success(_msg("🥳", "cookie 更新完毕"))
                 await asyncio.sleep(2)
             if self.no_publish:
-                # 预览模式：保持浏览器/页面打开，交给用户主动关闭（方便慢慢核对显示）。
-                # 关键：必须等用户真正关闭页面后才 return，否则 async_playwright() 退出时
-                # playwright.stop() 会关闭我们通过 connect_over_cdp 新建的 context，页面就被关掉了。
+                # 预览模式：截图已在 upload_note_content 完成，预览图已保存。
+                # 不阻塞等待用户关页面，直接返回让子进程退出，done 事件自动回传；
+                # 浏览器里的编辑器页面保持打开，用户可手动发布。
                 kuaishou_logger.info("=" * 60)
-                kuaishou_logger.info(_msg("🛑", "预览模式：表单/封面/预约已就绪，浏览器保持打开，请核对后手动关闭该 Chrome 标签页/窗口"))
-                kuaishou_logger.info(_msg("🛑", "（关闭页面后脚本自动退出；在您关闭之前，页面不会被脚本关闭）"))
+                kuaishou_logger.info(_msg("🛑", "预览模式：表单/封面/预约已就绪，progress_preview.png 已保存，浏览器编辑器页保持打开，请核对后手动点「发布」"))
+                kuaishou_logger.info(_msg("🛑", "（脚本已结束，预览图可在控制台查看；关闭页面不影响结果）"))
                 kuaishou_logger.info("=" * 60)
-                page_ref = locals().get("page")
-                if page_ref is not None:
-                    try:
-                        await page_ref.wait_for_event("close", timeout=1800_000)  # 最多等 30 分钟
-                        kuaishou_logger.info(_msg("🛑", "检测到页面已关闭，预览结束，脚本退出"))
-                    except Exception:
-                        kuaishou_logger.info(_msg("🛑", "预览等待超时（30 分钟），自动结束"))
                 return
             if not self.cdp_url:
                 await context.close()
@@ -1205,13 +1198,8 @@ class KSNote(KSBaseUploader):
                 kuaishou_logger.info(_msg("🛑", "预览模式：表单/封面/预约已就绪，浏览器保持打开，请核对后手动关闭该 Chrome 标签页/窗口"))
                 kuaishou_logger.info(_msg("🛑", "（关闭页面后脚本自动退出；在您关闭之前，页面不会被脚本关闭）"))
                 kuaishou_logger.info("=" * 60)
-                page_ref = locals().get("page")
-                if page_ref is not None:
-                    try:
-                        await page_ref.wait_for_event("close", timeout=1800_000)  # 最多等 30 分钟
-                        kuaishou_logger.info(_msg("🛑", "检测到页面已关闭，预览结束，脚本退出"))
-                    except Exception:
-                        kuaishou_logger.info(_msg("🛑", "预览等待超时（30 分钟），自动结束"))
+                kuaishou_logger.info(_msg("🛑", "预览模式：表单/封面/预约已就绪，progress_preview.png 已保存，浏览器编辑器页保持打开，请核对后手动点「发布」"))
+                kuaishou_logger.info(_msg("🛑", "（脚本已结束，预览图可在控制台查看；关闭页面不影响结果）"))
                 return
             if not self.cdp_url:
                 await context.close()

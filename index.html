@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>图文上传控制台 · 抖音 / 快手 / 小红书</title>
+<style>
+  :root{
+    --ink:#1f2329; --sub:#6b7280; --line:#e6e3dc; --paper:#fbf9f4;
+    --card:#ffffff; --accent:#9a2f2f; --accent2:#c8842b; --ok:#2f8a4e; --err:#c0392b;
+    --dy:#fe2c55; --ks:#ff7a00; --xhs:#ff2e4d;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);
+    font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;font-size:14px}
+  header{padding:18px 24px;border-bottom:1px solid var(--line);background:#fff;
+    display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  header h1{font-size:18px;margin:0;font-family:"KaiTi","STKaiti",serif;letter-spacing:2px}
+  header .hint{color:var(--sub);font-size:12px}
+  .wrap{max-width:1180px;margin:0 auto;padding:18px 24px 60px}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:18px}
+  .panel h2{font-size:15px;margin:0 0 10px;font-family:"KaiTi","STKaiti",serif;letter-spacing:1px}
+  textarea{width:100%;min-height:230px;border:1px solid var(--line);border-radius:8px;
+    padding:12px;font-family:"Cascadia Code",Consolas,monospace;font-size:12.5px;line-height:1.5;resize:vertical}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+  button{cursor:pointer;border:none;border-radius:8px;padding:9px 16px;font-size:13px;font-weight:600;
+    background:var(--accent);color:#fff;transition:.15s}
+  button:hover{opacity:.9}
+  button.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .cfg{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--sub)}
+  .cfg input{border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:12px;width:150px}
+  .cdp-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#bbb;margin-right:5px}
+  .cdp-dot.on{background:var(--ok)}
+  .cdp-dot.off{background:var(--err)}
+  #list{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column}
+  .card .ctitle{font-family:"KaiTi","STKaiti",serif;font-size:17px;font-weight:700;margin-bottom:4px}
+  .card .cnote{color:var(--sub);font-size:12px;max-height:48px;overflow:hidden;margin-bottom:8px}
+  .imgs{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px}
+  .imgs img{width:42px;height:42px;object-fit:cover;border:1px solid var(--line);border-radius:5px}
+  .imgs .more{width:42px;height:42px;display:flex;align-items:center;justify-content:center;
+    background:#f2efe8;border-radius:5px;color:var(--sub);font-size:11px}
+  .tags{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px}
+  .tag{background:#f4efe6;color:#7a5b2e;border-radius:20px;padding:2px 9px;font-size:11px}
+  .plats{display:flex;gap:6px;margin-bottom:10px}
+  .plats label{display:flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:20px;
+    padding:5px 11px;font-size:12px;cursor:pointer;user-select:none}
+  .plats input{accent-color:var(--accent)}
+  .plats label.dy{border-color:#ffd0db}.plats label.ks{border-color:#ffe0c2}.plats label.xhs{border-color:#ffd2da}
+  .moderow{display:flex;flex-direction:column;gap:4px;margin-bottom:10px;font-size:12px;color:var(--sub)}
+  .moderow label{display:flex;align-items:center;gap:5px;cursor:pointer}
+  .moderow input{accent-color:var(--accent2)}
+  .adv{margin-bottom:10px;border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--sub)}
+  .adv summary{cursor:pointer;user-select:none;font-weight:600}
+  .advrow{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+  .advrow label{display:flex;flex-direction:column;gap:3px;font-size:12px}
+  .advrow input,.advrow select{border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:12px;font-family:inherit;background:#fff}
+  .bgmcustom{display:none;margin-top:4px}
+  .bgmwrap{display:flex;flex-direction:column;gap:3px}
+  .bgmrandom{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:12px;color:var(--accent);cursor:pointer;margin-bottom:2px}
+  .bgmrandom input{width:auto}
+  .bgmselect:disabled{opacity:.45;background:#f1f1f1;cursor:not-allowed}
+  .schedwrap{display:flex;flex-direction:column;gap:3px}
+  .schedtoggle{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:12px;color:var(--accent);cursor:pointer}
+  .schedtoggle input{width:auto}
+  .schedinput:disabled{opacity:.45;background:#f1f1f1;cursor:not-allowed}
+  .runbtn{align-self:flex-start}
+  .log{margin-top:10px;background:#1c1f26;color:#d6e2d2;border-radius:8px;padding:10px;
+    font-family:Consolas,monospace;font-size:11.5px;max-height:230px;overflow:auto;white-space:pre-wrap;display:none}
+  .log.show{display:block}
+  .status{margin-top:8px;font-size:12px;font-weight:600;display:none}
+  .status.running{color:var(--accent2);display:block}
+  .status.preview_ready{color:var(--accent2);display:block}
+  .status.success{color:var(--ok);display:block}
+  .status.error{color:var(--err);display:block}
+  .preview-img{margin-top:10px;max-width:100%;border:1px solid var(--line);border-radius:8px;display:none}
+  .preview-img.show{display:block}
+  .empty{color:var(--sub);text-align:center;padding:30px;border:1px dashed var(--line);border-radius:12px}
+  .miss-badge{margin-top:6px;font-size:12px;font-weight:600;color:var(--err);background:#fdecea;border:1px solid #f5c6c0;border-radius:8px;padding:6px 9px;line-height:1.5}
+  .err-badge{margin-top:6px;font-size:12px;font-weight:600;color:var(--err);background:#fdecea;border:1px solid #f5b5ad;border-radius:8px;padding:6px 9px;line-height:1.5}
+  .card.failed{border-color:#f0a89f;background:#fff7f6}
+  .pick{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--sub);margin-bottom:4px;cursor:pointer}
+  .pickbox{width:15px;height:15px;accent-color:var(--accent)}
+  code{background:#f2efe8;padding:1px 5px;border-radius:4px;font-size:11.5px}
+  .note-tip{font-size:12px;color:var(--sub);margin-top:6px;line-height:1.6}
+  .vcard{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px;background:#fff}
+  .vhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+  .vmeta{font-size:12px;color:var(--sub)}
+  .vbadge{font-size:11px;font-weight:600;color:var(--sub);background:#f2efe8;border-radius:6px;padding:2px 7px}
+  .vbadge.ok{color:var(--ok);background:#e8f5e9}
+  .vgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+  .vgrid label{font-size:12px;font-weight:600;color:var(--sub);display:flex;flex-direction:column;gap:3px}
+  .vgrid input,.vgrid textarea{font:inherit;font-weight:400;padding:6px 8px;border:1px solid var(--line);border-radius:8px;width:100%;box-sizing:border-box}
+  .vgrid textarea{resize:vertical}
+  .vrow{align-items:center;flex-wrap:wrap;gap:8px}
+  .vbody{display:flex;gap:12px;align-items:stretch}
+  .vbody .vgrid{flex:1;min-width:0}
+  .vcoverbox{width:120px;flex:0 0 120px;display:flex;align-items:center;justify-content:center}
+  .vcoverimg{max-width:120px;max-height:160px;border:1px solid var(--line);border-radius:8px;object-fit:cover}
+  .vcovernone{width:120px;height:160px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:11px;color:var(--sub);background:#f7f5f0;border:1px dashed var(--line);border-radius:8px}
+</style>
+</head>
+<body>
+<header>
+  <h1>图文上传控制台</h1>
+  <span class="hint">粘贴 JSON → 生成任务 → 选平台 → 运行（预览模式，不自动发布）</span>
+</header>
+
+<div class="wrap">
+  <div class="panel">
+    <h2>① 填入任务 JSON</h2>
+    <textarea id="jsonInput"></textarea>
+    <div class="row">
+      <button id="genBtn">生成任务列表</button>
+      <button class="ghost" id="sampleBtn">填入示例</button>
+    </div>
+    <div class="note-tip">
+      字段说明：<code>title</code> 标题（必填）；<code>images</code> 逐字卡图片数组（必填，不含封面）；
+      <code>cover</code> 独立封面图（抖音/快手作封面，小红书自动插为首图）；
+      <code>tags</code> 话题数组；<code>bgm</code> 背景音乐（仅抖音/快手，小红书忽略）；
+      <code>note</code> 正文；<code>schedule</code> 定时发布 <code>YYYY-MM-DD HH:MM</code>。<br>
+      可填一个对象或对象数组。平台在每张卡片上单独选择。
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>② 源 JSON 解析（生成封面 + 识字卡 + 检测详情图）</h2>
+    <textarea id="srcJson" placeholder='粘贴源 JSON，如 {"title":"童梦初醒","warm_phrase":"字里千秋童梦初醒","power_sentence":"…","douyin_tags":["#少儿汉字启蒙"],"tone":"zì lǐ …"}'></textarea>
+    <div class="row">
+      <button id="prepareBtn">解析并生成</button>
+      <button class="ghost" id="srcSampleBtn">填入示例</button>
+    </div>
+    <div class="note-tip">
+      源 JSON 字段：<code>title</code> 标题；<code>warm_phrase</code> 暖心短语（生成封面+识字卡，必填）；
+      <code>power_sentence</code> 力量句（作为正文）；<code>douyin_tags</code> 话题；
+      <code>tone</code> 逐字拼音（识字卡注音）。解析后会自动生成封面图与逐字详情图，
+      并检测详情图是否齐全——缺失会弹出提示，正常则把记录加入下方任务列表。
+    </div>
+    <div id="prepareMsg" class="note-tip"></div>
+  </div>
+
+  <div class="panel">
+    <h2>③ 运行配置</h2>
+    <div class="cfg">
+      <span><span class="cdp-dot" id="cdpDot"></span><span id="cdpText">CDP 未检测</span></span>
+      <button class="ghost" id="launchCdpBtn" style="padding:5px 12px">启动 Chrome(9500)</button>
+      <button class="ghost" id="cdpBtn" style="padding:5px 12px">检测</button>
+      <label>CDP 地址 <input id="cdpUrl" value="http://127.0.0.1:9500" /></label>
+      <label>账号 <input id="account" value="default" /></label>
+      <button class="ghost" id="runAllBtn" style="padding:5px 12px">全部运行</button>
+    </div>
+    <div class="note-tip">运行前请先点击「启动 Chrome(9500)」开启调试浏览器（首次会新建独立用户目录，需手动登录各平台）。抖音/快手预览后会保持浏览器打开，请核对后手动关闭标签页；小红书跑完即返回预览图。</div>
+  </div>
+
+  <div class="panel">
+    <h2>④ 任务列表 <span class="hint">仅展示近 7 天</span></h2>
+    <div id="list"><div class="empty">近 7 天暂无任务，先在上方填入 JSON 并点击「生成任务列表」或「解析并生成」。</div></div>
+  </div>
+
+  <div class="panel">
+    <h2>⑤ 视频上传</h2>
+    <div class="cfg" style="margin-bottom:8px">
+      <button class="ghost" id="refreshVideosBtn" style="padding:5px 12px">🔄 刷新视频列表</button>
+      <span style="font-size:12px;color:#888">约定目录 D:\other\socials\videos\ ：视频 名字.mp4 ＋ 配置 名字.json ＋ 封面 名字-cover.jpg（详见 videos\README.md）</span>
+    </div>
+    <div id="videoList"><div class="empty">目录为空或未加载，把视频放进 videos 目录后点「刷新视频列表」。</div></div>
+  </div>
+</div>
+
+<script>
+const PLAT_LABEL = {douyin:"抖音", kuaishou:"快手", xiaohongshu:"小红书"};
+const SAMPLE = JSON.stringify([
+  {
+    "title": "字里千秋童梦初醒",
+    "note": "一字一梦，一诗一境。跟着飞花令，把汉字写成童年里第一场初醒的梦。",
+    "images": [
+      "C:/Users/Administrator/.workbuddy/skills/cover-text-filler/scripts/cards/字里千秋童梦初醒/01_字_zì.png",
+      "C:/Users/Administrator/.workbuddy/skills/cover-text-filler/scripts/cards/字里千秋童梦初醒/02_里_lǐ.png",
+      "C:/Users/Administrator/.workbuddy/skills/cover-text-filler/scripts/cards/字里千秋童梦初醒/03_千_qiān.png",
+      "C:/Users/Administrator/.workbuddy/skills/cover-text-filler/scripts/cards/字里千秋童梦初醒/04_秋_qiū.png",
+      "C:/Users/Administrator/.workbuddy/skills/cover-text-filler/scripts/cards/字里千秋童梦初醒/05_童_tóng.png",
+      "C:/Users/Administrator/.workbuddy/skills/cover-text-filler/scripts/cards/字里千秋童梦初醒/06_梦_mèng.png",
+      "C:/Users/Administrator/.workbuddy/skills/cover-text-filler/scripts/cards/字里千秋童梦初醒/07_初_chū.png",
+      "C:/Users/Administrator/.workbuddy/skills/cover-text-filler/scripts/cards/字里千秋童梦初醒/08_醒_xǐng.png"
+    ],
+    "cover": "C:/Users/Administrator/.workbuddy/skills/cover-text-filler/scripts/字里千秋童梦初醒-mashanzheng.png",
+    "tags": ["国风", "诗词", "飞花令"],
+    "bgm": "纯音乐",
+    "schedule": "2026-08-22 21:00"
+  }
+], null, 2);
+
+function el(html){const d=document.createElement('div');d.innerHTML=html.trim();return d.firstChild;}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+
+document.getElementById('sampleBtn').onclick=()=>{document.getElementById('jsonInput').value=SAMPLE;};
+document.getElementById('genBtn').onclick=genList;
+document.getElementById('cdpBtn').onclick=checkCdp;
+document.getElementById('launchCdpBtn').onclick=launchChrome;
+document.getElementById('runAllBtn').onclick=runAll;
+
+// ===== 源 JSON 解析面板 =====
+const SRC_SAMPLE = JSON.stringify({
+  "title": "童梦初醒",
+  "warm_phrase": "字里千秋童梦初醒",
+  "power_sentence": "每一个字都藏着一整段流转的光阴，里里外外都是前人的呼吸与低语；千秋岁月在横竖撇捺间缓缓沉淀，童稚的心恰似清晨草叶上的露珠，梦见远古的星河正静静流淌，初醒于一声温柔的诵读，从此世界在小小的指尖有了形状，连风都带着墨香。",
+  "douyin_tags": ["#少儿汉字启蒙", "#国风文字之美", "#亲子共读时光"],
+  "tone": "zì lǐ qiān qiū tóng mèng chū xǐng"
+}, null, 2);
+
+document.getElementById('srcSampleBtn').onclick=()=>{document.getElementById('srcJson').value=SRC_SAMPLE;};
+document.getElementById('prepareBtn').onclick=prepareSource;
+
+function setPrepareMsg(text, isErr){
+  const m=document.getElementById('prepareMsg');
+  m.textContent=text;
+  m.style.color=isErr?'var(--err)':'var(--ok)';
+}
+
+async function prepareSource(){
+  const raw=document.getElementById('srcJson').value.trim();
+  if(!raw){setPrepareMsg('请先粘贴源 JSON', true);return;}
+  setPrepareMsg('生成中…（生成封面与识字卡，约数秒）', false);
+  const btn=document.getElementById('prepareBtn'); btn.disabled=true;
+  try{
+    const res=await fetch('/api/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({json:raw})});
+    const j=await res.json();
+    // 数据完整性检查：只有 record 存在（封面生成成功 + 字卡齐全）才算解析/生成成功。
+    // 失败（record 为空，如缺 warm_phrase、字卡/封面生成失败、详情图缺失）一律不录入任务列表，
+    // 提示用户修正源 JSON / 图库素材后重新生成。
+    if(!j.record){
+      // 任何报错（生成失败 / 图库缺素材）都不到任务列表，这里汇总展示全部原因
+      const parts=[];
+      if(j.errors&&j.errors.length) parts.push(...j.errors);
+      if(j.source_missing&&j.source_missing.length)
+        parts.push('图库缺少素材 '+j.source_missing.length+' 个字: '+j.source_missing.join('、'));
+      const errs=parts.length?parts.join('\n'):'未知错误，未产出可用的封面与字卡';
+      setPrepareMsg('生成失败，未加入任务列表：\n'+errs, true);
+      alert('⚠ 解析/生成失败，未加入任务列表：\n\n'+errs+'\n\n请先修正源 JSON（warm_phrase 必填）与图库素材，修正后重新生成。');
+      btn.disabled=false; return;
+    }
+    // 数据完整：录入任务列表（图库缺字 source_missing 用占位图兜底，仍算完整可入列表并标记）
+    const item = Object.assign({}, j.record);
+    item._cards_dir=j.cards_dir;
+    item._cover_path=j.cover_path;
+    item._source_missing=j.source_missing||[];
+    item._failed = false;
+    item._errors = j.errors||[];
+    addCardToTop(item);
+    let msg='已生成并加入任务列表 ✓ 封面+'+item.images.length+'张详情图';
+    if(j.warnings&&j.warnings.length) msg+='\n⚠ '+j.warnings.join('\n');
+    setPrepareMsg(msg, false);
+    if(j.warnings&&j.warnings.length) alert('已生成（含占位图）：\n\n'+j.warnings.join('\n')+'\n\n占位图已生成，卡片齐全可先上传；真图放入 D:/other/images_word 后重跑即可替换。');
+    // 图库缺素材：明确报错提示缺哪些汉字+拼音
+    if(j.source_missing&&j.source_missing.length){
+      const miss=j.source_missing.join('、');
+      alert('⚠ 图库缺少素材，已用占位图兜底（卡片齐全，可先上传）：\n\n缺 '+j.source_missing.length+' 个字：'+miss+'\n\n请把对应图片按 汉字_拼音.png 命名放入 D:/other/images_word 后重跑即可替换。');
+    }
+    // 持久化该任务，刷新后仍能显示
+    persistTask(item);
+  }catch(e){
+    setPrepareMsg('请求失败: '+e.message, true);
+  }
+  btn.disabled=false;
+}
+
+// 把任务卡片插入列表顶部（时间逆序：最新在前），并同步到 currentItems 头部
+function addCardToTop(item){
+  currentItems.unshift(item);
+  const list=document.getElementById('list');
+  if(list.querySelector('.empty')) list.innerHTML='';
+  const card=buildCard(item, itemSeq++);
+  list.insertBefore(card, list.firstChild);
+}
+
+// 持久化一条任务到后端（tasks.json），刷新后能恢复显示
+function persistTask(item){
+  fetch('/api/tasks',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({item})}).catch(()=>{});
+}
+
+// 页面加载时拉取已持久化的任务并显示（逆序：最新在前）
+async function loadTasks(){
+  try{
+    const r=await fetch('/api/tasks');
+    const j=await r.json();
+    const tasks=j.tasks||[];
+    if(!tasks.length) return;
+    const list=document.getElementById('list');
+    if(list.querySelector('.empty')) list.innerHTML='';
+    // tasks 本身已是逆序（最新在前），依次插到顶部即保持逆序
+    tasks.forEach(item=>{
+      currentItems.unshift(item);
+      const card=buildCard(item, itemSeq++);
+      list.insertBefore(card, list.firstChild);
+    });
+  }catch(e){ /* 忽略加载失败 */ }
+}
+
+function openDir(card){
+  // 优先打开识字卡目录，其次封面所在目录
+  const target=card._cards_dir || card._cover_path || '';
+  if(!target){alert('该记录没有可打开的目录');return;}
+  fetch('/api/open?path='+encodeURIComponent(target)).then(r=>r.json()).then(j=>{
+    if(!j.ok) alert('打开失败: '+(j.error||''));
+  }).catch(e=>alert('打开失败: '+e.message));
+}
+
+let currentItems=[];
+let itemSeq=0;
+let defaultConfig={bgm:'',schedule:''};
+
+async function loadDefaults(){
+  try{
+    const r=await fetch('/api/defaults');
+    if(r.ok){
+      defaultConfig=await r.json();
+      // defaultConfig 包含 {bgm, schedule, bgm_presets}，供 buildCard 生成真正的 <select>
+    }
+  }catch(e){}
+}
+
+function genList(){
+  const raw=document.getElementById('jsonInput').value.trim();
+  let data;
+  try{data=JSON.parse(raw);}catch(e){alert("JSON 解析失败：\n"+e.message);return;}
+  if(!Array.isArray(data)) data=[data];
+  currentItems=data;
+  const list=document.getElementById('list');
+  list.innerHTML='';
+  if(data.length===0){list.innerHTML='<div class="empty">JSON 为空</div>';return;}
+  // 逆序：数组末尾（最新）在前
+  for(let i=data.length-1;i>=0;i--){
+    list.appendChild(buildCard(data[i], itemSeq++));
+  }
+}
+
+function thumbHtml(images){
+  const show=images.slice(0,6);
+  let h=show.map(p=>`<img src="/api/img?path=${encodeURIComponent(p)}" onerror="this.style.display='none'">`).join('');
+  if(images.length>6) h+=`<div class="more">+${images.length-6}</div>`;
+  return `<div class="imgs">${h}</div>`;
+}
+function tagsHtml(tags){
+  if(!tags||!tags.length) return '';
+  return '<div class="tags">'+tags.map(t=>`<span class="tag">#${esc(t)}</span>`).join('')+'</div>';
+}
+
+function buildCard(item,i){
+  // 卡片展示名：优先 work_title（如「蝶香童趣」便于辨识），其次 title（短语）
+  const title=item.work_title||item.title||'(无标题)';
+  const note=(item.note||'').slice(0,80);
+  const images=Array.isArray(item.images)?item.images:[];
+  const tags=Array.isArray(item.tags)?item.tags:(typeof item.tags==='string'?item.tags.split(',').map(s=>s.trim()).filter(Boolean):[]);
+  const missingBadge=(item._source_missing&&item._source_missing.length)
+    ? `<div class="miss-badge">⚠ 图库缺 ${item._source_missing.length} 字：${esc(item._source_missing.join('、'))}（已占位）</div>`
+    : '';
+  const errBadge=(item._failed&&item._errors&&item._errors.length)
+    ? `<div class="err-badge">❌ 生成异常：<br>${esc(item._errors.join('；'))}</div>`
+    : '';
+  const card=el(`<div class="card${item._failed?' failed':''}">
+    <label class="pick"><input type="checkbox" class="pickbox" checked> 选择</label>
+    <div class="ctitle">${esc(title)}</div>
+    ${note?`<div class="cnote">${esc(note)}</div>`:''}
+    ${missingBadge}
+    ${errBadge}
+    ${thumbHtml(images)}
+    ${tagsHtml(tags)}
+    <div class="plats">
+      <label class="dy"><input type="radio" name="plat${i}" value="douyin" checked>抖音</label>
+      <label class="ks"><input type="radio" name="plat${i}" value="kuaishou">快手</label>
+      <label class="xhs"><input type="radio" name="plat${i}" value="xiaohongshu">小红书</label>
+    </div>
+    <div class="moderow">
+      <label class="modeprev"><input type="radio" name="mode${i}" value="preview" checked>预览模式（填好不发布，手动发）</label>
+      <label class="modepub"><input type="radio" name="mode${i}" value="publish">直接发布</label>
+    </div>
+    <details class="adv">
+      <summary>高级（配乐 / 定时发布 · 抖音·快手·小红书通用）</summary>
+      <div class="advrow">
+        <label class="bgmwrap">BGM 音乐名
+          <label class="bgmrandom"><input type="checkbox" class="bgmrand" checked onchange="const w=this.closest('.bgmwrap'); const s=w.querySelector('.bgmselect'); s.disabled=this.checked; if(this.checked){s.value=''; const c=w.querySelector('.bgmcustom'); c.style.display='none'; c.value='';}">🎲 随机音乐（不指定，每次运行自动随机一项）</label>
+          <select class="bgmselect" disabled onchange="const c=this.parentElement.querySelector('.bgmcustom'); c.style.display=(this.value==='__custom__'?'block':'none'); if(this.value!=='__custom__') c.value='';">
+            <option value="">-- 不选音乐 --</option>
+            ${(defaultConfig.bgm_presets||[]).map(v=>`<option value="${esc(v)}" ${v===defaultConfig.bgm?'selected':''}>${esc(v)}</option>`).join('')}
+            <option value="__custom__">自定义输入...</option>
+          </select>
+          <input type="text" class="bgmcustom" placeholder="输入自定义音乐名" style="display:none">
+        </label>
+        <label class="schedwrap">⏰ 定时发布
+          <label class="schedtoggle"><input type="checkbox" class="schedcheck" checked onchange="const w=this.closest('.schedwrap'); const t=w.querySelector('.schedinput'); t.disabled=!this.checked; if(!this.checked) t.value='';">勾选后按下方时间预约（适用抖音/快手/小红书）；不勾则立即发布</label>
+          <input type="text" class="schedinput" value="${esc(defaultConfig.schedule)}" placeholder="YYYY-MM-DD HH:MM（需晚于当前≥2小时）">
+        </label>
+      </div>
+    </details>
+    <button class="runbtn"${item._failed?' disabled':''}>${item._failed?'无法运行':'运行'}</button>
+    ${item._raw_json?`<button class="ghost regenbtn" style="padding:5px 11px" title="若卡片图片被误删或丢失，点此重新生成">重新生成卡片</button>`:''}
+    <button class="ghost openbtn" style="padding:5px 11px">打开目录</button>
+    <div class="status"></div>
+    <img class="preview-img" alt="预览图">
+    <div class="log"></div>
+  </div>`);
+  card._cards_dir = item._cards_dir || null;
+  card._cover_path = item._cover_path || null;
+  const runBtn=card.querySelector('.runbtn');
+  if(!item._failed) runBtn.onclick=()=>runCard(card,item);
+  const openBtn=card.querySelector('.openbtn');
+  openBtn.onclick=()=>openDir(card);
+  const regenBtn=card.querySelector('.regenbtn');
+  if(regenBtn) regenBtn.onclick=()=>regenerateCard(card,item);
+  return card;
+}
+
+async function regenerateCard(card,item){
+  if(!item._raw_json){alert('没有保存原始 JSON，无法重新生成');return;}
+  const oldStatus=card.querySelector('.status');
+  oldStatus.className='status running'; oldStatus.textContent='⏳ 重新生成卡片…';
+  try{
+    const res=await fetch('/api/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({json:item._raw_json})});
+    const j=await res.json();
+    if(!j.record){throw new Error((j.errors||['生成失败']).join('; '));}
+    // 用新记录更新当前 item
+    Object.assign(item, j.record);
+    item._cards_dir=j.cards_dir;
+    item._cover_path=j.cover_path;
+    item._source_missing=j.source_missing||[];
+    item._errors=[]; item._failed=false;
+    await persistTask(item);
+    // 重绘该卡片：先替换 DOM
+    const list=document.getElementById('list');
+    const newCard=buildCard(item, itemSeq++);
+    list.replaceChild(newCard, card);
+    const status=newCard.querySelector('.status');
+    status.className='status success'; status.textContent='✅ 卡片已重新生成';
+    if(j.source_missing&&j.source_missing.length){
+      alert('⚠ 重新生成完成，但图库仍缺：'+j.source_missing.join('、')+'；真图放入 D:/other/images_word 后重跑替换。');
+    }
+  }catch(e){
+    oldStatus.className='status error'; oldStatus.textContent='❌ 重新生成失败：'+e.message;
+    alert('重新生成失败：\n'+e.message);
+  }
+}
+
+function selectedPlatform(card){
+  const r=card.querySelector('input[name^="plat"]:checked');
+  return r?r.value:'xiaohongshu';
+}
+
+async function runCard(card,item){
+  const platform=selectedPlatform(card);
+  // 预览模式 / 直接发布
+  const modeEl=card.querySelector('input[name^="mode"]:checked')||{value:'preview'};
+  const publish=(modeEl.value==='publish');
+  const runBtn=card.querySelector('.runbtn');
+  const status=card.querySelector('.status');
+  const log=card.querySelector('.log');
+  const img=card.querySelector('.preview-img');
+  runBtn.disabled=true;
+  log.className='log show'; log.textContent='';
+  status.className='status running'; status.textContent='⏳ 运行中…（'+(publish?'直接发布':'预览模式')+'）';
+  img.className='preview-img';
+  // 上传标题用短语（item.title），展示名用 work_title
+  let bgm='';
+  const bgmRand=card.querySelector('.bgmrand');
+  const bgmSel=card.querySelector('.bgmselect');
+  if(bgmRand && bgmRand.checked){
+    bgm='__random__';
+  } else if(bgmSel){
+    if(bgmSel.value==='__custom__'){
+      bgm=(card.querySelector('.bgmcustom')||{value:''}).value.trim();
+    } else {
+      bgm=bgmSel.value.trim();
+    }
+  }
+  const schedCheck=card.querySelector('.schedcheck');
+  const schedInput=card.querySelector('.schedinput');
+  const schedule=(schedCheck && schedCheck.checked && schedInput)? schedInput.value.trim() : '';
+  const uploadTask={...item, title:item.title||item.work_title||''};
+  if(bgm) uploadTask.bgm=bgm;
+  if(schedule) uploadTask.schedule=schedule;
+  const body={platform, task:uploadTask, account:document.getElementById('account').value.trim()||'default',
+    cdp_url:document.getElementById('cdpUrl').value.trim()||'http://127.0.0.1:9500', publish};
+  let tid;
+  try{
+    const res=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const j=await res.json();
+    if(!res.ok){status.className='status error';status.textContent='❌ '+j.error;runBtn.disabled=false;return;}
+    tid=j.task_id;
+  }catch(e){status.className='status error';status.textContent='❌ 请求失败: '+e.message;runBtn.disabled=false;return;}
+  const es=new EventSource('/api/stream/'+tid);
+  es.onmessage=ev=>{
+    let m; try{m=JSON.parse(ev.data);}catch{return;}
+    if(m.type==='log'){log.textContent+=(m.line||'')+"\n";log.scrollTop=log.scrollHeight;}
+    else if(m.type==='preview'){img.src=m.url;img.className='preview-img show';}
+    else if(m.type==='done'){
+      es.close();
+      const ok=m.returncode===0;
+      status.className='status '+(ok?'success':'error');
+      if(ok){
+        status.textContent= publish
+          ? '✅ 已发布完成：'+statusText(m.status)
+          : '✅ 已停在发布前：浏览器里的快手/抖音编辑器已填好，请手动选音乐/点「发布」；此处可继续选择其他平台运行（标题：'+esc(item.title||'')+'）';
+      } else {
+        status.textContent='❌ 失败（返回码 '+m.returncode+'）';
+      }
+      runBtn.disabled=false;
+    }
+  };
+  es.onerror=()=>{ /* 连接关闭由 done 处理，忽略 */ };
+}
+function statusText(s){
+  if(s==='preview_ready') return '已停在发布前，请手动核对（配乐/定时可在此设置）后点「发布」';
+  return '已返回结果';
+}
+
+async function runAll(){
+  // 只运行被勾选且非失败（可运行）的卡片
+  const cards=[...document.querySelectorAll('#list .card')];
+  let n=0;
+  cards.forEach((c)=>{
+    const box=c.querySelector('.pickbox');
+    const runBtn=c.querySelector('.runbtn');
+    if(box && box.checked && runBtn && !runBtn.disabled){
+      runBtn.click(); n++;
+    }
+  });
+  if(n===0) alert('没有勾选可运行的任务（请勾选卡片左上角「选择」，且排除生成失败的）');
+}
+
+async function checkCdp(){
+  const dot=document.getElementById('cdpDot'),txt=document.getElementById('cdpText');
+  dot.className='cdp-dot';txt.textContent='检测中…';
+  try{
+    const r=await fetch('/api/cdp');const j=await r.json();
+    if(j.reachable){dot.className='cdp-dot on';txt.textContent='Chrome 已连接(9500)';}
+    else{dot.className='cdp-dot off';txt.textContent='9500 未连接，请先启动 Chrome';}
+  }catch(e){dot.className='cdp-dot off';txt.textContent='检测失败';}
+}
+
+async function launchChrome(){
+  const btn=document.getElementById('launchCdpBtn');
+  const dot=document.getElementById('cdpDot'),txt=document.getElementById('cdpText');
+  btn.disabled=true;
+  dot.className='cdp-dot';txt.textContent='正在启动 Chrome…';
+  try{
+    const cdpUrl=document.getElementById('cdpUrl').value.trim()||'http://127.0.0.1:9500';
+    const r=await fetch('/api/launch-chrome',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cdp_url:cdpUrl})});
+    const j=await r.json();
+    if(!j.ok){ alert('启动 Chrome 失败：'+(j.error||'')); txt.textContent='启动失败'; return; }
+    // 轮询检测最多 12 秒
+    for(let i=0;i<12;i++){
+      await new Promise(res=>setTimeout(res,1000));
+      const cr=await fetch('/api/cdp'); const cj=await cr.json();
+      if(cj.reachable){ dot.className='cdp-dot on'; txt.textContent='Chrome 已连接(9500)'; return; }
+    }
+    dot.className='cdp-dot off'; txt.textContent='Chrome 已启动但 9500 未就绪，请检查';
+  }catch(e){
+    dot.className='cdp-dot off'; txt.textContent='启动失败: '+e.message;
+  }finally{
+    btn.disabled=false;
+  }
+}
+
+// ── ⑤ 视频上传 ──────────────────────────────────────────────
+// 约定目录 D:\other\socials\videos\：视频 名字.mp4 ＋ 配置 名字.json ＋ 封面 名字-cover.jpg
+let VIDEO_ITEMS=[];
+document.getElementById('refreshVideosBtn').onclick=loadVideos;
+
+function parseTagInput(s){
+  return String(s||'').split(',').map(t=>t.trim().replace(/^#/,'')).filter(Boolean);
+}
+
+async function loadVideos(){
+  const box=document.getElementById('videoList');
+  box.innerHTML='<div class="empty">加载中…</div>';
+  try{
+    const r=await fetch('/api/videos'); const j=await r.json();
+    VIDEO_ITEMS=j.videos||[];
+  }catch(e){ box.innerHTML='<div class="empty">加载失败: '+e.message+'</div>'; return; }
+  if(!VIDEO_ITEMS.length){
+    box.innerHTML='<div class="empty">目录为空：把视频放进 D:\\other\\socials\\videos\\ 后点「刷新视频列表」。</div>';
+    return;
+  }
+  box.innerHTML='';
+  VIDEO_ITEMS.forEach((v,i)=>box.appendChild(videoCard(v,i)));
+}
+
+function videoCard(v,i){
+  const coverInput=esc(v.cover_cfg||'');
+  const coverPrev=v.cover
+    ? `<img class="vcoverimg" src="/api/img?path=${encodeURIComponent(v.cover)}" alt="封面">`
+    : `<div class="vcoverimg vcovernone">无封面<br>平台自动抽帧</div>`;
+  const card=el(`<div class="vcard">
+    <div class="vhead">
+      <b>${esc(v.name)}</b>
+      <span class="vmeta">.${esc(v.ext.slice(1))} · ${v.size_mb}MB · ${esc(v.mtime||'')}</span>
+      <span class="vbadge">${v.has_json?'📄 已配置':'📝 未配置'}</span>
+      ${v.cover?'<span class="vbadge ok">🖼 封面就绪</span>':'<span class="vbadge">无封面（平台自动抽帧）</span>'}
+    </div>
+    <div class="vbody">
+      <div class="vgrid">
+        <label>标题<input class="vtitle" value="${esc(v.title)}" placeholder="必填，建议 30 字内"></label>
+        <label>话题（逗号分隔）<input class="vtags" value="${esc((v.tags||[]).map(t=>t.replace(/^#/,'')).join(','))}" placeholder="话题一,话题二"></label>
+        <label style="grid-column:1/-1">正文<textarea class="vdesc" rows="3">${esc(v.desc||'')}</textarea></label>
+        <label>封面图路径（留空=自动找 名字-cover.jpg / 名字.jpg）<input class="vcover" value="${coverInput}" placeholder="${esc(v.cover||'自动配对')}"></label>
+        <label>定时（留空=立即发布）<input class="vsched" value="${esc(v.schedule||'')}" placeholder="YYYY-MM-DD HH:MM"></label>
+      </div>
+      <div class="vcoverbox" title="封面预览">${coverPrev}</div>
+    </div>
+    <div class="cfg vrow">
+      <label class="pick"><input type="radio" class="pickbox" name="vplat${i}" value="douyin" checked>抖音</label>
+      <label class="pick"><input type="radio" class="pickbox" name="vplat${i}" value="kuaishou">快手</label>
+      <label class="pick"><input type="radio" class="pickbox" name="vplat${i}" value="xiaohongshu">小红书</label>
+      <label class="pick"><input type="radio" class="pickbox" name="vmode${i}" value="preview" checked>预览模式</label>
+      <label class="pick"><input type="radio" class="pickbox" name="vmode${i}" value="publish">直接发布</label>
+      <button class="ghost vsave" style="padding:5px 12px">💾 保存配置</button>
+      <button class="ghost vrun" style="padding:5px 12px">▶ 运行</button>
+    </div>
+    <div class="status"></div>
+    <img class="preview-img">
+    <pre class="log"></pre>
+  </div>`);
+  card.querySelector('.vsave').onclick=()=>saveVideoConfig(v,card);
+  card.querySelector('.vrun').onclick=()=>runVideo(v,card);
+  return card;
+}
+
+async function saveVideoConfig(v,card){
+  const btn=card.querySelector('.vsave'), status=card.querySelector('.status');
+  const body={
+    file:v.file,
+    title:card.querySelector('.vtitle').value.trim(),
+    desc:card.querySelector('.vdesc').value,
+    tags:parseTagInput(card.querySelector('.vtags').value),
+    schedule:card.querySelector('.vsched').value.trim(),
+    cover:card.querySelector('.vcover').value.trim()
+  };
+  if(!body.title){status.className='status error';status.textContent='❌ 标题不能为空';return;}
+  btn.disabled=true;
+  try{
+    const r=await fetch('/api/video-config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const j=await r.json();
+    if(!r.ok){status.className='status error';status.textContent='❌ '+(j.error||'保存失败');return;}
+    status.className='status success';status.textContent='✅ 配置已写入 '+v.name+'.json（下次刷新自动带入）';
+  }catch(e){status.className='status error';status.textContent='❌ 请求失败: '+e.message;}
+  finally{btn.disabled=false;}
+}
+
+async function runVideo(v,card){
+  const platform=card.querySelector('input[name^="vplat"]:checked').value;
+  const publish=card.querySelector('input[name^="vmode"]:checked').value==='publish';
+  const runBtn=card.querySelector('.vrun'), status=card.querySelector('.status'), log=card.querySelector('.log'), img=card.querySelector('.preview-img');
+  const task={
+    video:v.file,
+    title:card.querySelector('.vtitle').value.trim(),
+    note:card.querySelector('.vdesc').value,
+    tags:parseTagInput(card.querySelector('.vtags').value),
+    schedule:card.querySelector('.vsched').value.trim(),
+    cover:card.querySelector('.vcover').value.trim()||v.cover||''
+  };
+  if(!task.title){status.className='status error';status.textContent='❌ 标题不能为空';return;}
+  runBtn.disabled=true;
+  log.className='log show'; log.textContent='';
+  img.className='preview-img';
+  status.className='status running'; status.textContent='⏳ 运行中…（'+(publish?'直接发布':'预览模式')+'）';
+  const body={platform, task, account:document.getElementById('account').value.trim()||'default',
+    cdp_url:document.getElementById('cdpUrl').value.trim()||'http://127.0.0.1:9500', publish};
+  let tid;
+  try{
+    const res=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const j=await res.json();
+    if(!res.ok){status.className='status error';status.textContent='❌ '+j.error;runBtn.disabled=false;return;}
+    tid=j.task_id;
+  }catch(e){status.className='status error';status.textContent='❌ 请求失败: '+e.message;runBtn.disabled=false;return;}
+  const es=new EventSource('/api/stream/'+tid);
+  es.onmessage=ev=>{
+    let m; try{m=JSON.parse(ev.data);}catch{return;}
+    if(m.type==='log'){log.textContent+=(m.line||'')+"\n";log.scrollTop=log.scrollHeight;}
+    else if(m.type==='preview'){img.src=m.url;img.className='preview-img show';}
+    else if(m.type==='done'){
+      es.close();
+      const ok=m.returncode===0;
+      status.className='status '+(ok?'success':'error');
+      status.textContent= ok
+        ? (publish
+            ? '✅ 视频已发布完成'
+            : '✅ 已停在发布前：编辑器已填好（标题：'+esc(task.title)+'），请核对后手动点「发布」；可继续选其他平台运行')
+        : '❌ 执行失败（returncode='+m.returncode+'），详见上方日志';
+      runBtn.disabled=false;
+    }
+  };
+  es.onerror=()=>{ es.close(); runBtn.disabled=false; };
+}
+
+// 初始填充示例
+document.getElementById('jsonInput').value=SAMPLE;
+checkCdp();
+// 先加载默认 BGM/发布时间，再渲染已有任务（确保历史卡片也自动填上默认值）
+loadDefaults().then(()=>loadTasks());   // 刷新后恢复已导入的任务列表
+loadVideos();                            // 加载视频列表（约定目录 videos\）
+</script>
+</body>
+</html>

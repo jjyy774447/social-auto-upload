@@ -200,6 +200,9 @@ videoFile
 verify_code.txt
 # 运行日志目录
 logs/
+# 图文控制台运行时数据
+/tasks.json
+/previews/
 
 # 本地个人使用的浏览器自动化开发 Skill，不随开源仓库发布
 /skills/browser-automation-dev/

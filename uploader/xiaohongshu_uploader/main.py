@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import os
+import random
 from datetime import datetime
 from pathlib import Path
 
@@ -20,6 +21,12 @@ from utils.login_qrcode import print_terminal_qrcode
 from utils.login_qrcode import remove_qrcode_file
 from utils.login_qrcode import save_data_url_image
 from utils.log import xiaohongshu_logger
+from uploader.xiaohongshu_uploader.xhs_humanize import (
+    human_delay,
+    human_type_text,
+    human_click,
+    human_scroll,
+)
 
 XHS_DEFAULT_CREATOR_BASE_URL = "https://creator.xiaohongshu.com"
 XHS_CREATOR_BASE_URL_ENV = "SAU_XHS_CREATOR_BASE_URL"
@@ -353,6 +360,8 @@ class XiaoHongShuBaseUploader(BaseVideoUploader):
             self.publish_date = 0
 
     async def set_schedule_time_xiaohongshu(self, page: Page, publish_date: datetime):
+        # 严格对照原始实现：时间输入框必须用整段 .fill() 填入，不能逐字符敲。
+        # 该控件会自动解析日期，逐字输入会导致格式错乱/补零/丢焦点。
         xiaohongshu_logger.info(_msg("🕒", f"小人准备设置定时发布时间: {publish_date.strftime(self.date_format)}"))
         await page.locator('.custom-switch-card').filter(has_text="定时发布").locator('.d-switch').click()
         await asyncio.sleep(1)
@@ -367,23 +376,24 @@ class XiaoHongShuBaseUploader(BaseVideoUploader):
 
         xiaohongshu_logger.info(_msg("📍", f"小人准备设置位置: {location}"))
         loc_ele = await page.wait_for_selector('div.d-text.d-select-placeholder.d-text-ellipsis.d-text-nowrap')
-        await loc_ele.click()
-        await page.wait_for_timeout(1000)
-        await page.keyboard.type(location)
+        await human_click(page, loc_ele)
+        await human_delay(0.6, 0.3)
+        # 在搜索框里逐字敲城市名
+        await human_type_text(page, loc_ele, location, delay_range=(50, 140), focus_first=False)
         dropdown_selector = 'div.d-popover.d-popover-default.d-dropdown.--size-min-width-large'
-        await page.wait_for_timeout(2000)
+        await human_delay(1.2, 0.4)
         try:
             await page.wait_for_selector(dropdown_selector, timeout=3000)
         except Exception:
             xiaohongshu_logger.warning(_msg("😵", "位置下拉列表没按预期出现，小人继续按旧逻辑查找"))
-        await page.wait_for_timeout(1000)
+        await human_delay(0.8, 0.3)
         flexible_xpath = (
             f'//div[contains(@class, "d-popover") and contains(@class, "d-dropdown")]'
             f'//div[contains(@class, "d-options-wrapper")]'
             f'//div[contains(@class, "d-grid") and contains(@class, "d-options")]'
             f'//div[contains(@class, "name") and text()="{location}"]'
         )
-        await page.wait_for_timeout(3000)
+        await human_delay(1.0, 0.4)
         try:
             location_option = await page.wait_for_selector(
                 flexible_xpath,
@@ -400,7 +410,7 @@ class XiaoHongShuBaseUploader(BaseVideoUploader):
                 )
 
             await location_option.scroll_into_view_if_needed()
-            await location_option.click()
+            await human_click(page, location_option)
             xiaohongshu_logger.success(_msg("🥳", f"位置已经设置成 {location}"))
             return True
         except Exception as e:
@@ -422,19 +432,32 @@ class XiaoHongShuBaseUploader(BaseVideoUploader):
 
     async def fill_title(self, page: Page) -> None:
         title_container = page.locator('input[placeholder*="填写标题"]')
-        await title_container.fill(self.title[:20])
+        await human_click(page, title_container)
+        # 先全选可能存在的默认文字，再逐块覆盖输入，避免机械式整段 fill
+        await page.keyboard.press("Control+A")
+        await human_delay(0.15, 0.08)
+        await human_type_text(
+            page, title_container, self.title[:20],
+            delay_range=(90, 260), focus_first=False,
+        )
 
     async def fill_desc(self, page: Page) -> None:
         if not getattr(self, "desc", ""):
             return
 
         desc = page.locator('p[data-placeholder*="输入正文描述"]')
-        await desc.click()
-        await page.keyboard.press("Backspace")
-        await page.keyboard.press("Control+KeyA")
-        await page.keyboard.press("Delete")
-        await page.keyboard.type(self.desc)
-        await page.keyboard.press("Enter")
+        # 不再用机械的「Backspace + Ctrl+A + Delete」连招，改为悬停 -> 三击选中 -> 覆盖输入
+        await human_click(page, desc)
+        await page.keyboard.press("Control+A")
+        await human_delay(0.2, 0.1)
+        await human_type_text(
+            page, desc, self.desc,
+            delay_range=(50, 170), focus_first=False,
+        )
+        # 偶尔像人一样在结尾敲个回车分段
+        if random.random() < 0.3:
+            await page.keyboard.press("Enter")
+            await human_delay(0.2, 0.1)
 
     async def fill_tags(self, page: Page) -> None:
         if not getattr(self, "tags", None):
@@ -450,20 +473,23 @@ class XiaoHongShuBaseUploader(BaseVideoUploader):
 
         if not getattr(self, "desc", ""):
             desc = page.locator('p[data-placeholder*="输入正文描述"]')
-            await desc.click()
+            await human_click(page, desc)
 
+        desc_loc = page.locator('p[data-placeholder*="输入正文描述"]')
         for tag in self.tags:  # 循环处理所有 tags
             # 话题候选下拉框依赖小红书联想接口实时返回，网络抖动/无匹配时会等不到。
             # 标签是可选增强项：等不到候选框就跳过该标签继续，不让整条发布因此失败。
             try:
-                await page.keyboard.type("#" + tag, delay=30)
+                # 逐块输入“#话题”，节奏随机，不固定 delay
+                await human_type_text(page, desc_loc, "#" + tag, delay_range=(50, 140), focus_first=False)
                 await page.locator('#creator-editor-topic-container').wait_for(
                     state="visible",
                     timeout=6000
                 )
                 first_item = page.locator('#creator-editor-topic-container .item').first
                 await first_item.wait_for(state="visible", timeout=4000)
-                await first_item.click()
+                await human_click(page, first_item)
+                await human_delay(0.3, 0.15)
             except Exception as exc:
                 xiaohongshu_logger.warning(
                     _msg("🏷️", f"话题『{tag}』未出现候选，跳过该标签继续发布: {exc}")
@@ -471,6 +497,7 @@ class XiaoHongShuBaseUploader(BaseVideoUploader):
                 # 清掉已键入但未成词的 "#tag" 文本，避免它残留进正文
                 for _ in range(len("#" + tag)):
                     await page.keyboard.press("Backspace")
+                    await human_delay(0.05, 0.02)
                 continue
 
     async def fill_meta(self, page: Page) -> None:
@@ -753,6 +780,10 @@ class XiaoHongShuNote(XiaoHongShuBaseUploader):
         headless: bool = LOCAL_CHROME_HEADLESS,
         cdp_url: str | None = None,
         no_publish: bool = False,
+        # 小红书专用：默认 True —— 填完所有内容(含定时)后停在发布按钮前，
+        # 由你本人在浏览器里手动点击「发布/定时发布」，规避“脚本自动发布”风控。
+        # 仅当明确需要全自动时才传 False（且必须是 CDP 模式才有意义）。
+        manual_publish: bool = True,
     ):
         super().__init__(
             publish_date=publish_date,
@@ -763,6 +794,7 @@ class XiaoHongShuNote(XiaoHongShuBaseUploader):
             cdp_url=cdp_url,
             no_publish=no_publish,
         )
+        self.manual_publish = manual_publish
         self.image_paths = image_paths
         self.note = note or ""
         self.tags = tags or []
@@ -786,21 +818,36 @@ class XiaoHongShuNote(XiaoHongShuBaseUploader):
 
     async def upload_note_content(self, page: Page) -> None:
         xiaohongshu_logger.info(_msg("🏃", f"小人开始搬运图文，共 {len(self.image_paths)} 张图片"))
-        xiaohongshu_logger.info(_msg("🧭", "小人正在赶往图文发布页"))
+        xiaohongshu_logger.info(_msg("🧭", "小人先到创作首页逛一圈，再进发布页"))
+
+        # 暖场：先到创作者首页停顿、滚动一下，再进发布页，比直接 goto 发布页更像真人
+        try:
+            home_url = _build_xhs_creator_url("/")
+            await page.goto(home_url)
+            await human_delay(1.2, 0.5)
+            await human_scroll(page, (200, 500))
+            await human_delay(0.8, 0.4)
+        except Exception:
+            xiaohongshu_logger.debug(_msg("🧍", "首页暖场跳过，直接进发布页"))
+
         publish_url = _build_xhs_creator_url(
             "/publish/publish?from=homepage&target=image"
         )
         await page.goto(publish_url)
         await page.wait_for_url(publish_url)
+        await human_delay(0.6, 0.3)
 
         upload_input = page.locator('input[type="file"][accept*="image"]').first
         if not await upload_input.count():
             upload_input = page.locator("div[class^='upload-content'] input[class='upload-input']").first
 
         await upload_input.wait_for(state="attached", timeout=30000)
-        xiaohongshu_logger.info(_msg("📤", "小人正在上传图片"))
+        xiaohongshu_logger.info(_msg("📤", "小人正在挑选图片并准备上传"))
+        await human_delay(1.2, 0.6, 0.6, 2.5)
         await upload_input.set_input_files(self.image_paths)
+        xiaohongshu_logger.info(_msg("📤", "小人已选好图片，开始上传"))
 
+        # 等待素材上传完成（带随机停顿，不像机器那样固定 1s 轮询）
         while True:
             try:
                 title_container = page.locator('input[placeholder*="填写标题"]').first
@@ -808,38 +855,57 @@ class XiaoHongShuNote(XiaoHongShuBaseUploader):
                 xiaohongshu_logger.success(_msg("🥳", "图文素材已经传完，可以开始填写内容了"))
                 break
             except Exception:
-                xiaohongshu_logger.debug(_msg("🧍", "图文素材还在上传，小人继续等一会"))
-                await asyncio.sleep(1)
+                xiaohongshu_logger.debug(_msg("🧍", "图文素材还在上传，小人盯着进度条慢慢等"))
+                await human_delay(1.8, 0.8, 1.0, 3.5)
+
+        # 填内容前先盯着缩略图看一会，模拟真人确认每张图都传上去了
+        xiaohongshu_logger.info(_msg("🧍", "小人盯着刚传上去的图片缩略图看了一会"))
+        await human_scroll(page, (100, 300))
+        await human_delay(3.5, 1.2, 2.5, 6.0)
+        await human_scroll(page, (100, 250))
+        await human_delay(1.0, 0.5, 0.5, 2.0)
 
         xiaohongshu_logger.info(_msg("✍️", "小人开始填标题、描述和话题"))
         await self.fill_meta(page)
+        await human_delay(0.8, 0.4)
 
         await self.check_original_declaration(page)
+        await human_delay(0.5, 0.25)
 
         if self.publish_strategy == XIAOHONGSHU_PUBLISH_STRATEGY_SCHEDULED and self.publish_date != 0:
+            xiaohongshu_logger.info(_msg("🕒", "小人正在设置定时发布时间（最后一步由你点发布）"))
             await self.set_schedule_time_xiaohongshu(page, self.publish_date)
+            await human_delay(0.6, 0.3)
 
-        # ── 预览模式：图文/封面/预约已完成，仅跳过「发布」点击，截图供人工核对 ──
-        if self.no_publish:
-            xiaohongshu_logger.info(_msg("🛑", "预览模式：已跳过「发布」点击，图文/封面/预约均已就绪，供人工核对"))
+        # 决定是否把“最后发布”留给本人手动点：
+        # - no_publish（预览模式）永远停；
+        # - manual_publish 且是 CDP 直连（你能在本机 Chrome 点），也停；
+        # - 非 CDP 的 manual 场景（理论上不会触发）回退为自动发布。
+        manual = self.no_publish or (getattr(self, "manual_publish", False) and self.cdp_url)
+        if manual:
             try:
                 await page.evaluate("window.scrollTo(0, 0)")
-                await asyncio.sleep(1)
+                await human_delay(0.5, 0.2)
                 await page.screenshot(path=os.path.join(BASE_DIR, "progress_preview.png"))
             except Exception:
                 pass
-            xiaohongshu_logger.info(_msg("🛑", "预览结束，未执行发布（progress_preview.png 已保存）"))
+            xiaohongshu_logger.info("=" * 60)
+            xiaohongshu_logger.info(_msg("🛑", "小红书：内容/定时已全部填好，停在发布按钮前"))
+            xiaohongshu_logger.info(_msg("🛑", "请在你浏览器的编辑器页面核对后，手动点击『定时发布/发布』"))
+            xiaohongshu_logger.info(_msg("🛑", "（脚本已结束，页面保持打开；关闭页面不影响结果）"))
+            xiaohongshu_logger.info("=" * 60)
             return
 
+        # 下面这段仅在显式全自动时执行（manual_publish=False）
         while True:
             try:
                 if self.publish_strategy == XIAOHONGSHU_PUBLISH_STRATEGY_SCHEDULED:
-                    await page.locator('button:has-text("定时发布")').click()
+                    await human_click(page, page.locator('button:has-text("定时发布")'))
                 else:
-                    await page.locator('button:has-text("发布")').click()
+                    await human_click(page, page.locator('button:has-text("发布")'))
                 await page.wait_for_url(
                     XHS_PUBLISH_SUCCESS_URL_PATTERN,
-                    timeout=3000
+                    timeout=10000
                 )
                 xiaohongshu_logger.success(_msg("🥳", "图文发布成功，小人开心收工"))
                 break
@@ -847,7 +913,7 @@ class XiaoHongShuNote(XiaoHongShuBaseUploader):
                 xiaohongshu_logger.info(_msg("🏃", "小人正在冲刺发布图文"))
                 if self.debug:
                     await page.screenshot(full_page=True)
-                await asyncio.sleep(0.5)
+                await human_delay(1.2, 0.5, 0.5, 2.5)
 
     async def upload(self, playwright: Playwright) -> None:
         xiaohongshu_logger.info(_msg("🧍", "小人先检查 cookie、图片和发布时间"))
@@ -901,21 +967,15 @@ class XiaoHongShuNote(XiaoHongShuBaseUploader):
                 except Exception:
                     pass
                 await asyncio.sleep(2)
-            if self.no_publish:
-                # 预览模式：保持浏览器/页面打开，交给用户主动关闭（方便慢慢核对显示）。
-                # 必须等用户真正关闭页面后才 return，否则 async_playwright() 退出时
-                # playwright.stop() 会关闭我们通过 connect_over_cdp 新建的 context，页面就被关掉了。
+            if self.no_publish or (getattr(self, "manual_publish", False) and self.cdp_url):
+                # 手动发布模式：截图已在 upload_note_content 完成，预览图已保存。
+                # Web 控制台场景：不阻塞等待用户关页面，直接返回让子进程退出，
+                # done 事件自动回传页面；浏览器里的编辑器页面保持打开，用户可手动发布。
+                # 注意：CDP 模式下不关闭浏览器/context，保留页面供你手动点发布。
                 xiaohongshu_logger.info("=" * 60)
-                xiaohongshu_logger.info(_msg("🛑", "预览模式：图文/封面/预约已就绪，浏览器保持打开，请核对后手动关闭该 Chrome 标签页/窗口"))
-                xiaohongshu_logger.info(_msg("🛑", "（关闭页面后脚本自动退出；在您关闭之前，页面不会被脚本关闭）"))
+                xiaohongshu_logger.info(_msg("🛑", "小红书：内容/定时已就绪，progress_preview.png 已保存，浏览器编辑器页保持打开，请核对后手动点「定时发布/发布」"))
+                xiaohongshu_logger.info(_msg("🛑", "（脚本已结束，预览图可在控制台查看；关闭页面不影响结果）"))
                 xiaohongshu_logger.info("=" * 60)
-                page_ref = locals().get("page")
-                if page_ref is not None:
-                    try:
-                        await page_ref.wait_for_event("close", timeout=1800_000)  # 最多等 30 分钟
-                        xiaohongshu_logger.info(_msg("🛑", "检测到页面已关闭，预览结束，脚本退出"))
-                    except Exception:
-                        xiaohongshu_logger.info(_msg("🛑", "预览等待超时（30 分钟），自动结束"))
                 return
             if not self.cdp_url:
                 await context.close()

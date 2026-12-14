@@ -1536,9 +1536,14 @@ class DouYinNote(DouYinBaseUploader):
         if self.cdp_url:
             # CDP 直连用户真实 Chrome：由用户自行以 --remote-debugging-port 启动，
             # 我们 connect_over_cdp 接管，绝不另起浏览器，因此不会抢锁/误杀用户的 Chrome。
+            # 关键修复：复用用户实时登录的 contexts[0]，而不是新建隔离 context——
+            # 否则 async_playwright() 退出时 playwright.stop() 会关闭我们新建的 context，
+            # 抖音编辑器页面被关掉，表现为「全部素材上传好就闪退、没给查看时间」。
+            # 复用默认 context 后 Playwright 不会在退出时关闭它，页面保持打开供手动核对/发布；
+            # 且该 context 里就是用户已登录的抖音会话，无需再套 storage_state。
             douyin_logger.info(_msg("🔗", f"通过 CDP 连接你的 Chrome: {self.cdp_url}"))
             browser = await playwright.chromium.connect_over_cdp(self.cdp_url)
-            context = await browser.new_context(
+            context = browser.contexts[0] if browser.contexts else await browser.new_context(
                 storage_state=f"{self.account_file}",
                 permissions=["geolocation"],
             )
@@ -1567,20 +1572,15 @@ class DouYinNote(DouYinBaseUploader):
                 douyin_logger.success(_msg("🥳", "cookie 更新完毕"))
                 await asyncio.sleep(2)
             if self.no_publish:
-                # 预览模式：浏览器/页面保持打开，交给用户主动关闭（方便慢慢核对显示）。
-                # 关键：必须等用户真正关闭页面后才 return，否则 async_playwright() 退出时
-                # playwright.stop() 会关闭我们通过 connect_over_cdp 新建的 context，页面就被关掉了。
+                # 预览模式：截图已在 upload_note_content 完成，预览图已保存。
+                # 当前已复用 browser.contexts[0]（用户真实 Chrome 会话），Playwright 不拥有该 context，
+                # 脚本 return 后 async_playwright() 退出不会关掉页面，编辑器页会保持打开。
+                # 这里直接返回，让后端任务立即标记 done，用户可继续选择其他平台再次运行。
                 douyin_logger.info("=" * 60)
-                douyin_logger.info(_msg("🛑", "预览模式：表单/封面/预约已就绪，浏览器保持打开，请核对后手动关闭该 Chrome 标签页/窗口"))
-                douyin_logger.info(_msg("🛑", "（关闭页面后脚本自动退出；在您关闭之前，页面不会被脚本关闭）"))
+                douyin_logger.info(_msg("🛑", "预览模式：表单/封面/预约已就绪，progress_preview.png 已保存，浏览器编辑器页保持打开"))
+                douyin_logger.info(_msg("🛑", "请核对内容，手动点「发布」；关闭该标签页不影响结果（脚本已结束，可继续运行其他平台）"))
                 douyin_logger.info("=" * 60)
-                page_ref = locals().get("page")
-                if page_ref is not None:
-                    try:
-                        await page_ref.wait_for_event("close", timeout=1800_000)  # 最多等 30 分钟
-                        douyin_logger.info(_msg("🛑", "检测到页面已关闭，预览结束，脚本退出"))
-                    except Exception:
-                        douyin_logger.info(_msg("🛑", "预览等待超时（30 分钟），自动结束"))
+                return
                 return
             await context.close()
             if should_close_browser:

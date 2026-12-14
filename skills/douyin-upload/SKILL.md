@@ -1,6 +1,11 @@
 ---
 name: douyin-upload
 description: 当 agent 需要通过已安装的 `sau` CLI 完成抖音登录、cookie 校验、视频上传或图文发布时使用这个 skill。该 skill 适用于已经安装 `social-auto-upload` 且可调用 `sau` 命令的环境。优先使用这个 skill 进行稳定的命令式抖音工作流，而不是一开始就阅读 uploader 源码。
+license: MIT-0
+slug: social-auto-upload-douyin-upload
+displayName: 抖音视频与图文发布
+version: 1.0.0
+summary: 使用 sau 登录抖音并发布视频或图文。
 ---
 
 # 抖音上传 Skill
@@ -46,6 +51,16 @@ description: 当 agent 需要通过已安装的 `sau` CLI 完成抖音登录、c
 - 当用户要发布视频时，使用 `upload-video`
 - 当用户要发布图文时，使用 `upload-note`
 
+## 仅填写、不发布
+
+`sau douyin upload-video` 和 `sau douyin upload-note` 会立即发布或定时发布，不提供“只填写表单”模式。
+
+- 用户明确要求发布时，继续使用上述 `sau` 命令。
+- 用户只要求准备发布表单、停在最终发布前供人工检查时，不要执行上述发布命令；可选择独立第三方项目 [douyin-fill](https://github.com/huiguyy/douyin-fill)。
+- 用户意图不明确时，先确认目标是“仅填写”还是“发布”。
+
+该替代项目不随本仓库安装，也不是 `sau douyin` 子命令。支持的内容类型、安装方式和限制以其文档为准。仅填写完成后只能报告“已填写，待人工确认”，不能报告“已发布”。
+
 ## 执行前检查
 
 - 先确认当前 shell 里是否可以调用 `sau`
@@ -54,14 +69,6 @@ description: 当 agent 需要通过已安装的 `sau` CLI 完成抖音登录、c
 - 只有用户明确要求定时发布时，才使用 `--schedule`
 - 如果登录流程生成了本地二维码图片，不要只把图片路径告诉用户
 - 二维码图片本身就是给用户扫码的，优先直接把本地图片展示/发送给用户
-
-## 模板文件
-
-当你需要稳定的命令模板时，使用 `scripts/examples/` 下的文件：
-
-- `douyin_commands.ps1`
-- `douyin_commands.sh`
-- `douyin_cli_template.py`
 
 ## 参考文档
 

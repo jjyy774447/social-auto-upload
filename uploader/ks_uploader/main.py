@@ -298,7 +298,7 @@ async def get_ks_cookie(
 
     async with async_playwright() as playwright:
         if cdp_url:
-            browser = await playwright.chromium.connect_over_cdp(cdp_url)
+            browser = await playwright.chromium.connect_over_cdp(cdp_url, is_local=True)
             context = browser.contexts[0] if browser.contexts else await browser.new_context()
             should_close_context = False
         else:
@@ -785,7 +785,7 @@ class KSVideo(KSBaseUploader):
             # 关键：复用用户实时登录的 contexts[0]，而不是新建隔离 context——
             # 否则用户刚在 Chrome 里手动登录的快手会话不会带进上传 context，会卡在登录页。
             kuaishou_logger.info(_msg("🔗", f"通过 CDP 连接你的 Chrome: {self.cdp_url}"))
-            browser = await playwright.chromium.connect_over_cdp(self.cdp_url)
+            browser = await playwright.chromium.connect_over_cdp(self.cdp_url, is_local=True)
             context = browser.contexts[0] if browser.contexts else await browser.new_context(
                 storage_state=self.account_file,
                 permissions=["geolocation"],
@@ -1154,7 +1154,7 @@ class KSNote(KSBaseUploader):
             # 关键：复用用户实时登录的 contexts[0]，而不是新建隔离 context——
             # 否则用户刚在 Chrome 里手动登录的快手会话不会带进上传 context，会卡在登录页。
             kuaishou_logger.info(_msg("🔗", f"通过 CDP 连接你的 Chrome: {self.cdp_url}"))
-            browser = await playwright.chromium.connect_over_cdp(self.cdp_url)
+            browser = await playwright.chromium.connect_over_cdp(self.cdp_url, is_local=True)
             context = browser.contexts[0] if browser.contexts else await browser.new_context(
                 storage_state=self.account_file,
                 permissions=["geolocation"],

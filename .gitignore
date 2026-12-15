@@ -203,6 +203,8 @@ logs/
 # 图文控制台运行时数据
 /tasks.json
 /previews/
+# 网页表单上传的临时视频/封面
+/videos/_uploads/
 
 # 本地个人使用的浏览器自动化开发 Skill，不随开源仓库发布
 /skills/browser-automation-dev/

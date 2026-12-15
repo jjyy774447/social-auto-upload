@@ -1,0 +1,45 @@
+{
+  "project_name": "huashu-art-motion",
+  "title": "huashu-art-motion",
+  "douyin_title": "8.7k star 的艺术动画 skill：36 种画风让画动起来",
+  "desc": "让你用代码把梵高莫奈画风变成会动的画：36 套风格配方、9 套解说语法、一键质检和反幻灯片闸门。MIT 开源，一条命令就装。",
+  "tags": [
+    "AI工具",
+    "动画制作",
+    "开源项目"
+  ],
+  "schedule": "",
+  "cover": "D:\\Users\\Administrator\\Desktop\\test_movie\\29a4f88dda69497f2ce6899e89d2c5a7.jpg",
+  "cover_portrait": "D:\\other\\socials\\videos\\demo-cover-portrait.jpg",
+  "cover_landscape": "D:\\other\\socials\\videos\\demo-cover-landscape.jpg",
+  "repo_url": "https://github.com/alchaincyf/huashu-art-motion",
+  "stars": 8671,
+  "license": "MIT",
+  "target_user": "想用代码批量生成艺术风格动画和解说片的创作者、UP 主与 AI 编码 agent 用户",
+  "core_feature": [
+    "三十六套艺术风格配方，梵高莫奈包豪斯一键套用",
+    "九套解说动画语法，复刻 Kurzgesagt 式叙事节奏",
+    "参考动画一键拆解，转场节拍热力图全还原",
+    "旁白自动出分镜，选风格加镜头直接成片",
+    "名画长卷轴穿越，人物右行相机只进不退",
+    "一键质检稳定流畅，反幻灯片闸门拦下水片",
+    "一条命令安装，MIT 开源可自查"
+  ],
+  "video_key_points": [
+    "艺术动画生成 skill",
+    "36 种艺术风格配方",
+    "9 套解说动画语法",
+    "梵高莫奈风格直接套",
+    "拆解动画还原机制",
+    "旁白自动出分镜",
+    "名画长卷轴穿越",
+    "代码化镜头与转场",
+    "一键质检稳流畅",
+    "反幻灯片交付闸门",
+    "MIT 开源可自查",
+    "一条命令即装即用"
+  ],
+  "pain_point": "想做艺术动画得自己一格格画、手工调转场和节奏，费时还容易做成一堆不动的图",
+  "voice_script": "做艺术动画，难的不是画，是让它动起来。huashu-art-motion 把梵高莫奈的画风直接变成会动的画，现在 8.7k star。它内置三十六套艺术风格配方，梵高、莫奈、包豪斯随便挑。九套解说动画语法，把 Kurzgesagt 和 Vox 的叙事节奏搬进你的片子。你给一段参考动画，它先拆解转场和节拍，再用代码重建。想做旁白解说片，从分镜到配乐一条命令出片。还有名画长卷轴，人物一路向右走，相机只进不退。画完一键质检，稳定性、流畅度、镜头感全覆盖。交付前过一道反幻灯片闸门，成片不够动态直接拦下。MIT 协议，一条命令就能装，装完今天就能让画动起来。",
+  "estimated_duration": 55
+}

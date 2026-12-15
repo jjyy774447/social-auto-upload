@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>图文上传控制台 · 抖音 / 快手 / 小红书</title>
+<title>上传控制台 · 图文 / 视频 · 抖音 / 快手 / 小红书</title>
 <style>
   :root{
     --ink:#1f2329; --sub:#6b7280; --line:#e6e3dc; --paper:#fbf9f4;
@@ -29,7 +29,9 @@
   button.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
   button:disabled{opacity:.5;cursor:not-allowed}
   .cfg{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--sub)}
-  .cfg input{border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:12px;width:150px}
+  .cfg input:not([type="radio"]):not([type="checkbox"]){border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:12px;width:150px}
+  .cfg .pick{margin-bottom:0;gap:4px;white-space:nowrap}
+  .cfg .pickbox{width:14px;height:14px;margin:0;flex:0 0 auto;padding:0;border:none}
   .cdp-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#bbb;margin-right:5px}
   .cdp-dot.on{background:var(--ok)}
   .cdp-dot.off{background:var(--err)}
@@ -63,8 +65,18 @@
   .bgmselect:disabled{opacity:.45;background:#f1f1f1;cursor:not-allowed}
   .schedwrap{display:flex;flex-direction:column;gap:3px}
   .schedtoggle{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:12px;color:var(--accent);cursor:pointer}
-  .schedtoggle input{width:auto}
+  .schedtoggle input{width:auto;flex:0 0 auto;margin:0}
   .schedinput:disabled{opacity:.45;background:#f1f1f1;cursor:not-allowed}
+  .vgrid .schedwrap{grid-column:1/-1}
+  /* .vgrid label 默认纵向，会把勾选行挤乱；这里强制横向 */
+  .vgrid .schedtoggle{flex-direction:row;align-items:center;justify-content:flex-start;
+    font-weight:400;line-height:1.4;width:auto;max-width:100%}
+  .vgrid .schedtoggle input[type="checkbox"]{width:14px;height:14px;padding:0;border:none;flex:0 0 14px}
+  .vgrid .schedinput{width:100%;max-width:280px}
+  .pathrow{display:flex;gap:8px;align-items:center}
+  .pathrow input{flex:1;min-width:0}
+  .pathrow .ghost{flex:0 0 auto;padding:6px 12px;white-space:nowrap}
+  .pathrow input[type="file"]{display:none}
   .runbtn{align-self:flex-start}
   .log{margin-top:10px;background:#1c1f26;color:#d6e2d2;border-radius:8px;padding:10px;
     font-family:Consolas,monospace;font-size:11.5px;max-height:230px;overflow:auto;white-space:pre-wrap;display:none}
@@ -93,55 +105,32 @@
   .vgrid label{font-size:12px;font-weight:600;color:var(--sub);display:flex;flex-direction:column;gap:3px}
   .vgrid input,.vgrid textarea{font:inherit;font-weight:400;padding:6px 8px;border:1px solid var(--line);border-radius:8px;width:100%;box-sizing:border-box}
   .vgrid textarea{resize:vertical}
-  .vrow{align-items:center;flex-wrap:wrap;gap:8px}
+  .vrow{align-items:center;flex-wrap:wrap;gap:10px 14px}
   .vbody{display:flex;gap:12px;align-items:stretch}
   .vbody .vgrid{flex:1;min-width:0}
   .vcoverbox{width:120px;flex:0 0 120px;display:flex;align-items:center;justify-content:center}
   .vcoverimg{max-width:120px;max-height:160px;border:1px solid var(--line);border-radius:8px;object-fit:cover}
   .vcovernone{width:120px;height:160px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:11px;color:var(--sub);background:#f7f5f0;border:1px dashed var(--line);border-radius:8px}
+  .tabs{display:flex;gap:0;margin:0 0 16px;border-bottom:1px solid var(--line);background:transparent}
+  .tabs button{appearance:none;background:transparent;border:none;border-bottom:2px solid transparent;
+    border-radius:0;color:var(--sub);font-weight:600;padding:10px 18px;margin-bottom:-1px}
+  .tabs button:hover{color:var(--ink);opacity:1}
+  .tabs button.active{color:var(--accent);border-bottom-color:var(--accent)}
+  .tab-pane{display:none}
+  .tab-pane.active{display:block}
+  #runAllBtn{display:none}
+  body[data-tab="note"] #runAllBtn{display:inline-block}
 </style>
 </head>
-<body>
+<body data-tab="note">
 <header>
-  <h1>图文上传控制台</h1>
-  <span class="hint">粘贴 JSON → 生成任务 → 选平台 → 运行（预览模式，不自动发布）</span>
+  <h1 id="pageTitle">上传控制台</h1>
+  <span class="hint" id="pageHint">粘贴 JSON → 生成任务 → 选平台 → 运行（预览模式，不自动发布）</span>
 </header>
 
 <div class="wrap">
   <div class="panel">
-    <h2>① 填入任务 JSON</h2>
-    <textarea id="jsonInput"></textarea>
-    <div class="row">
-      <button id="genBtn">生成任务列表</button>
-      <button class="ghost" id="sampleBtn">填入示例</button>
-    </div>
-    <div class="note-tip">
-      字段说明：<code>title</code> 标题（必填）；<code>images</code> 逐字卡图片数组（必填，不含封面）；
-      <code>cover</code> 独立封面图（抖音/快手作封面，小红书自动插为首图）；
-      <code>tags</code> 话题数组；<code>bgm</code> 背景音乐（仅抖音/快手，小红书忽略）；
-      <code>note</code> 正文；<code>schedule</code> 定时发布 <code>YYYY-MM-DD HH:MM</code>。<br>
-      可填一个对象或对象数组。平台在每张卡片上单独选择。
-    </div>
-  </div>
-
-  <div class="panel">
-    <h2>② 源 JSON 解析（生成封面 + 识字卡 + 检测详情图）</h2>
-    <textarea id="srcJson" placeholder='粘贴源 JSON，如 {"title":"童梦初醒","warm_phrase":"字里千秋童梦初醒","power_sentence":"…","douyin_tags":["#少儿汉字启蒙"],"tone":"zì lǐ …"}'></textarea>
-    <div class="row">
-      <button id="prepareBtn">解析并生成</button>
-      <button class="ghost" id="srcSampleBtn">填入示例</button>
-    </div>
-    <div class="note-tip">
-      源 JSON 字段：<code>title</code> 标题；<code>warm_phrase</code> 暖心短语（生成封面+识字卡，必填）；
-      <code>power_sentence</code> 力量句（作为正文）；<code>douyin_tags</code> 话题；
-      <code>tone</code> 逐字拼音（识字卡注音）。解析后会自动生成封面图与逐字详情图，
-      并检测详情图是否齐全——缺失会弹出提示，正常则把记录加入下方任务列表。
-    </div>
-    <div id="prepareMsg" class="note-tip"></div>
-  </div>
-
-  <div class="panel">
-    <h2>③ 运行配置</h2>
+    <h2>运行配置</h2>
     <div class="cfg">
       <span><span class="cdp-dot" id="cdpDot"></span><span id="cdpText">CDP 未检测</span></span>
       <button class="ghost" id="launchCdpBtn" style="padding:5px 12px">启动 Chrome(9500)</button>
@@ -153,18 +142,73 @@
     <div class="note-tip">运行前请先点击「启动 Chrome(9500)」开启调试浏览器（首次会新建独立用户目录，需手动登录各平台）。抖音/快手预览后会保持浏览器打开，请核对后手动关闭标签页；小红书跑完即返回预览图。</div>
   </div>
 
-  <div class="panel">
-    <h2>④ 任务列表 <span class="hint">仅展示近 7 天</span></h2>
-    <div id="list"><div class="empty">近 7 天暂无任务，先在上方填入 JSON 并点击「生成任务列表」或「解析并生成」。</div></div>
+  <div class="tabs" role="tablist" aria-label="业务切换">
+    <button type="button" class="active" data-tab="note" role="tab" aria-selected="true">图文上传</button>
+    <button type="button" data-tab="video" role="tab" aria-selected="false">视频上传</button>
   </div>
 
-  <div class="panel">
-    <h2>⑤ 视频上传</h2>
-    <div class="cfg" style="margin-bottom:8px">
-      <button class="ghost" id="refreshVideosBtn" style="padding:5px 12px">🔄 刷新视频列表</button>
-      <span style="font-size:12px;color:#888">约定目录 D:\other\socials\videos\ ：视频 名字.mp4 ＋ 配置 名字.json ＋ 封面 名字-cover.jpg（详见 videos\README.md）</span>
+  <div id="tab-note" class="tab-pane active" role="tabpanel">
+    <div class="panel">
+      <h2>① 填入任务 JSON</h2>
+      <textarea id="jsonInput"></textarea>
+      <div class="row">
+        <button id="genBtn">生成任务列表</button>
+        <button class="ghost" id="sampleBtn">填入示例</button>
+      </div>
+      <div class="note-tip">
+        字段说明：<code>title</code> 标题（必填）；<code>images</code> 逐字卡图片数组（必填，不含封面）；
+        <code>cover</code> 独立封面图（抖音/快手作封面，小红书自动插为首图）；
+        <code>tags</code> 话题数组；<code>bgm</code> 背景音乐（仅抖音/快手，小红书忽略）；
+        <code>note</code> 正文；<code>schedule</code> 定时发布 <code>YYYY-MM-DD HH:MM</code>。<br>
+        可填一个对象或对象数组。平台在每张卡片上单独选择。
+      </div>
     </div>
-    <div id="videoList"><div class="empty">目录为空或未加载，把视频放进 videos 目录后点「刷新视频列表」。</div></div>
+
+    <div class="panel">
+      <h2>② 源 JSON 解析（生成封面 + 识字卡 + 检测详情图）</h2>
+      <textarea id="srcJson" placeholder='粘贴源 JSON，如 {"title":"童梦初醒","warm_phrase":"字里千秋童梦初醒","power_sentence":"…","douyin_tags":["#少儿汉字启蒙"],"tone":"zì lǐ …"}'></textarea>
+      <div class="row">
+        <button id="prepareBtn">解析并生成</button>
+        <button class="ghost" id="srcSampleBtn">填入示例</button>
+      </div>
+      <div class="note-tip">
+        源 JSON 字段：<code>title</code> 标题；<code>warm_phrase</code> 暖心短语（生成封面+识字卡，必填）；
+        <code>power_sentence</code> 力量句（作为正文）；<code>douyin_tags</code> 话题；
+        <code>tone</code> 逐字拼音（识字卡注音）。解析后会自动生成封面图与逐字详情图，
+        并检测详情图是否齐全——缺失会弹出提示，正常则把记录加入下方任务列表。
+      </div>
+      <div id="prepareMsg" class="note-tip"></div>
+    </div>
+
+    <div class="panel">
+      <h2>③ 任务列表 <span class="hint">仅展示近 7 天</span></h2>
+      <div id="list"><div class="empty">近 7 天暂无任务，先在上方填入 JSON 并点击「生成任务列表」或「解析并生成」。</div></div>
+    </div>
+  </div>
+
+  <div id="tab-video" class="tab-pane" role="tabpanel">
+    <div class="panel">
+      <h2>① 视频配置与上传</h2>
+      <div class="cfg" style="margin-bottom:8px">
+        <button class="ghost" id="refreshVideosBtn" style="padding:5px 12px">🔄 重置表单</button>
+        <span style="font-size:12px;color:#888">视频/封面路径默认可手改；JSON 无 cover 时用默认封面。抖音建议 H.264 MP4（HEVC 可能上传后不跳转）。</span>
+      </div>
+      <textarea id="videoMetaInput" style="min-height:140px" placeholder='粘贴视频配置 JSON，例如 {"douyin_title":"...","douyin_tags":["AI客服"],"douyin_desc":"...","cover":"D:/other/socials/videos/demo.png"}'></textarea>
+      <div class="row" style="margin-top:8px;margin-bottom:8px">
+        <button id="applyVideoMetaBtn">解析并填充</button>
+        <button class="ghost" id="videoMetaSampleBtn">填入示例</button>
+      </div>
+      <div class="note-tip">
+        字段映射：<code>project_name</code>→作品标题（只要项目名）；
+        <code>douyin_title</code>/<code>title</code>→卖点并入正文（不进标题）；
+        <code>douyin_desc</code>/<code>desc</code>→正文（自动去掉开头的项目名）；
+        <code>douyin_tags</code>/<code>tags</code>→话题；
+        <code>cover</code>→封面（也可留空自动配对同名图）。
+        只传一张封面时，后端会自动裁出<strong>竖屏 3:4</strong>与<strong>横屏 4:3</strong>，抖音双封面一起传，快手/小红书用竖版。
+      </div>
+      <div id="videoMetaMsg" class="note-tip"></div>
+      <div id="videoList"><div class="empty">目录为空或未加载，把视频放进 videos 目录后点「刷新视频列表」。</div></div>
+    </div>
   </div>
 </div>
 
@@ -390,7 +434,7 @@ function buildCard(item,i){
         </label>
         <label class="schedwrap">⏰ 定时发布
           <label class="schedtoggle"><input type="checkbox" class="schedcheck" checked onchange="const w=this.closest('.schedwrap'); const t=w.querySelector('.schedinput'); t.disabled=!this.checked; if(!this.checked) t.value='';">勾选后按下方时间预约（适用抖音/快手/小红书）；不勾则立即发布</label>
-          <input type="text" class="schedinput" value="${esc(defaultConfig.schedule)}" placeholder="YYYY-MM-DD HH:MM（需晚于当前≥2小时）">
+          <input type="datetime-local" class="schedinput" value="${esc(toDatetimeLocal(defaultConfig.schedule))}" step="60">
         </label>
       </div>
     </details>
@@ -473,9 +517,7 @@ async function runCard(card,item){
       bgm=bgmSel.value.trim();
     }
   }
-  const schedCheck=card.querySelector('.schedcheck');
-  const schedInput=card.querySelector('.schedinput');
-  const schedule=(schedCheck && schedCheck.checked && schedInput)? schedInput.value.trim() : '';
+  const schedule=readScheduleValue(card);
   const uploadTask={...item, title:item.title||item.work_title||''};
   if(bgm) uploadTask.bgm=bgm;
   if(schedule) uploadTask.schedule=schedule;
@@ -565,48 +607,270 @@ async function launchChrome(){
 // ── ⑤ 视频上传 ──────────────────────────────────────────────
 // 约定目录 D:\other\socials\videos\：视频 名字.mp4 ＋ 配置 名字.json ＋ 封面 名字-cover.jpg
 let VIDEO_ITEMS=[];
-document.getElementById('refreshVideosBtn').onclick=loadVideos;
+// 临时默认路径：JSON 未带时用它，表单里可手改
+// 默认用 H.264：原文件若为 HEVC，抖音创作者页常直接「上传失败」
+const DEFAULT_VIDEO_FILE = String.raw`D:\Users\Administrator\Desktop\test_movie\29a4f88dda69497f2ce6899e89d2c5a7-h264.mp4`;
+const DEFAULT_VIDEO_COVER = String.raw`D:\Users\Administrator\Desktop\test_movie\29a4f88dda69497f2ce6899e89d2c5a7.jpg`;
+const VIDEO_META_SAMPLE = JSON.stringify({
+  "project_name": "XianyuAutoAgent",
+  "douyin_title": "10k star 的闲鱼 AI 客服：7×24 自动值守还会议价",
+  "douyin_tags": ["AI客服", "闲鱼", "开源项目"],
+  "douyin_desc": "XianyuAutoAgent 让闲鱼 7×24 小时自动值守：多专家路由、上下文记忆、阶梯议价、联网搜索、一键切人工，Python 装完即用。GPL 开源，10k star，仅供学习交流。"
+}, null, 2);
+document.getElementById('refreshVideosBtn').onclick=()=>loadVideos({reset:true});
+document.getElementById('videoMetaSampleBtn').onclick=()=>{
+  document.getElementById('videoMetaInput').value=VIDEO_META_SAMPLE;
+};
+document.getElementById('applyVideoMetaBtn').onclick=applyVideoMeta;
 
 function parseTagInput(s){
   return String(s||'').split(',').map(t=>t.trim().replace(/^#/,'')).filter(Boolean);
 }
 
-async function loadVideos(){
-  const box=document.getElementById('videoList');
-  box.innerHTML='<div class="empty">加载中…</div>';
-  try{
-    const r=await fetch('/api/videos'); const j=await r.json();
-    VIDEO_ITEMS=j.videos||[];
-  }catch(e){ box.innerHTML='<div class="empty">加载失败: '+e.message+'</div>'; return; }
-  if(!VIDEO_ITEMS.length){
-    box.innerHTML='<div class="empty">目录为空：把视频放进 D:\\other\\socials\\videos\\ 后点「刷新视频列表」。</div>';
-    return;
+/** API 用 "YYYY-MM-DD HH:MM" ↔ datetime-local 用 "YYYY-MM-DDTHH:MM" */
+function toDatetimeLocal(s){
+  const t=String(s||'').trim();
+  if(!t) return '';
+  return t.includes('T') ? t.slice(0,16) : t.replace(' ','T').slice(0,16);
+}
+function fromDatetimeLocal(s){
+  const t=String(s||'').trim();
+  if(!t) return '';
+  return t.replace('T',' ').slice(0,16);
+}
+function readScheduleValue(card){
+  const check=card.querySelector('.schedcheck');
+  const input=card.querySelector('.schedinput');
+  if(!input) return '';
+  if(check && !check.checked) return '';
+  return fromDatetimeLocal(input.value);
+}
+function writeScheduleValue(card, schedule){
+  const check=card.querySelector('.schedcheck');
+  const input=card.querySelector('.schedinput');
+  if(!input) return;
+  const v=toDatetimeLocal(schedule);
+  if(v){
+    if(check){ check.checked=true; input.disabled=false; }
+    input.value=v;
+  }else if(check){
+    check.checked=false; input.disabled=true; input.value='';
+  }else{
+    input.value='';
   }
+}
+
+const VIDEO_FORM_KEY='sau_video_form';
+
+function makeDefaultVideoItem(){
+  return {
+    file: DEFAULT_VIDEO_FILE,
+    name: '自定义视频',
+    ext: '.mp4',
+    size_mb: 0,
+    mtime: '',
+    title: '',
+    desc: '',
+    tags: [],
+    schedule: '',
+    cover: DEFAULT_VIDEO_COVER,
+    cover_portrait: '',
+    cover_landscape: '',
+    has_json: false,
+    platform: 'douyin',
+    mode: 'preview'
+  };
+}
+
+function readVideoFormState(card){
+  if(!card) return null;
+  const v=card._video||{};
+  return {
+    file:(card.querySelector('.vfile')?.value||'').trim()||v.file||DEFAULT_VIDEO_FILE,
+    title:(card.querySelector('.vtitle')?.value||'').trim(),
+    tags:parseTagInput(card.querySelector('.vtags')?.value),
+    desc:card.querySelector('.vdesc')?.value||'',
+    cover:(card.querySelector('.vcover')?.value||'').trim()||DEFAULT_VIDEO_COVER,
+    schedule:readScheduleValue(card),
+    cover_portrait:v.cover_portrait||'',
+    cover_landscape:v.cover_landscape||'',
+    platform:card.querySelector('input[name^="vplat"]:checked')?.value||'douyin',
+    mode:card.querySelector('input[name^="vmode"]:checked')?.value||'preview',
+    meta_json:document.getElementById('videoMetaInput')?.value||''
+  };
+}
+
+function persistVideoForm(card){
+  try{
+    const state=readVideoFormState(card);
+    if(!state) return;
+    localStorage.setItem(VIDEO_FORM_KEY, JSON.stringify(state));
+  }catch(e){}
+}
+
+function loadPersistedVideoForm(){
+  try{
+    const raw=localStorage.getItem(VIDEO_FORM_KEY);
+    if(!raw) return null;
+    const o=JSON.parse(raw);
+    return o && typeof o==='object' ? o : null;
+  }catch(e){ return null; }
+}
+
+function clearPersistedVideoForm(){
+  try{localStorage.removeItem(VIDEO_FORM_KEY);}catch(e){}
+}
+
+function applyPersistedVideoForm(card, saved){
+  if(!card||!saved) return;
+  const item={
+    file:saved.file||DEFAULT_VIDEO_FILE,
+    name:'自定义视频',
+    ext:'.mp4',
+    size_mb:0,
+    mtime:'',
+    title:saved.title||'',
+    desc:saved.desc||'',
+    tags:Array.isArray(saved.tags)?saved.tags:[],
+    schedule:saved.schedule||'',
+    cover:saved.cover||DEFAULT_VIDEO_COVER,
+    cover_portrait:saved.cover_portrait||'',
+    cover_landscape:saved.cover_landscape||'',
+    has_json:false,
+    platform:saved.platform||'douyin',
+    mode:saved.mode||'preview'
+  };
+  card._video=item;
+  card.dataset.file=item.file;
+  const fileEl=card.querySelector('.vfile');
+  if(fileEl) fileEl.value=item.file;
+  fillVideoCardFromMeta(card, item, item, null);
+  const plat=card.querySelector(`input[name^="vplat"][value="${item.platform}"]`);
+  if(plat) plat.checked=true;
+  const mode=card.querySelector(`input[name^="vmode"][value="${item.mode}"]`);
+  if(mode) mode.checked=true;
+  if(typeof saved.meta_json==='string' && saved.meta_json.trim()){
+    const ta=document.getElementById('videoMetaInput');
+    if(ta && !ta.value.trim()) ta.value=saved.meta_json;
+  }
+}
+
+async function loadVideos(opts){
+  const reset=!!(opts&&opts.reset);
+  const box=document.getElementById('videoList');
+  const saved=reset ? null : loadPersistedVideoForm();
+  if(reset) clearPersistedVideoForm();
+  const base=makeDefaultVideoItem();
+  if(saved){
+    base.file=saved.file||base.file;
+    base.cover=saved.cover||base.cover;
+    base.title=saved.title||'';
+    base.desc=saved.desc||'';
+    base.tags=Array.isArray(saved.tags)?saved.tags:[];
+    base.schedule=saved.schedule||'';
+    base.cover_portrait=saved.cover_portrait||'';
+    base.cover_landscape=saved.cover_landscape||'';
+    base.platform=saved.platform||'douyin';
+    base.mode=saved.mode||'preview';
+  }
+  VIDEO_ITEMS=[base];
   box.innerHTML='';
-  VIDEO_ITEMS.forEach((v,i)=>box.appendChild(videoCard(v,i)));
+  const card=videoCard(VIDEO_ITEMS[0],0);
+  box.appendChild(card);
+  if(saved) applyPersistedVideoForm(card, saved);
+}
+
+function fillVideoCardFromMeta(card, video, normalized, covers){
+  if(!card) return;
+  const n=normalized||{};
+  const v=video||{};
+  card.querySelector('.vtitle').value=n.title||v.title||'';
+  card.querySelector('.vtags').value=(n.tags||v.tags||[]).map(t=>String(t).replace(/^#/,'')).join(',');
+  card.querySelector('.vdesc').value=n.desc||v.desc||'';
+  card.querySelector('.vcover').value=n.cover||v.cover||DEFAULT_VIDEO_COVER;
+  writeScheduleValue(card, n.schedule||v.schedule||'');
+  if(v.cover_portrait) card._video.cover_portrait=v.cover_portrait;
+  if(v.cover_landscape) card._video.cover_landscape=v.cover_landscape;
+  if(v.cover) card._video.cover=v.cover;
+  const box=card.querySelector('.vcoverbox');
+  const src=v.cover_portrait||v.cover||(covers&&covers.portrait)||card.querySelector('.vcover').value||'';
+  if(box && src){
+    box.innerHTML=`<img class="vcoverimg" src="/api/img?path=${encodeURIComponent(src)}" alt="封面">`;
+  }
+}
+
+async function applyVideoMeta(){
+  const msg=document.getElementById('videoMetaMsg');
+  const btn=document.getElementById('applyVideoMetaBtn');
+  const raw=document.getElementById('videoMetaInput').value.trim();
+  if(!raw){msg.style.color='var(--err)';msg.textContent='请先粘贴配置 JSON';return;}
+  let meta;
+  try{meta=JSON.parse(raw);}catch(e){msg.style.color='var(--err)';msg.textContent='JSON 解析失败: '+e.message;return;}
+  if(!VIDEO_ITEMS.length){ VIDEO_ITEMS=[makeDefaultVideoItem()]; }
+  const card0=document.querySelector('#videoList .vcard');
+  // 优先用卡片里手改的视频路径
+  const file=(card0 && card0.querySelector('.vfile') ? card0.querySelector('.vfile').value.trim() : '')
+    || VIDEO_ITEMS[0].file || DEFAULT_VIDEO_FILE;
+  // JSON 没带 cover 时，用卡片里当前封面路径（默认写死路径，可手改）
+  if(!(meta.cover||meta.cover_path||meta.thumbnail)){
+    const typed=card0 && card0.querySelector('.vcover') ? card0.querySelector('.vcover').value.trim() : '';
+    meta.cover=typed||DEFAULT_VIDEO_COVER;
+  }
+  btn.disabled=true;
+  msg.style.color='var(--sub)';msg.textContent='正在写入配置并生成横竖封面…';
+  try{
+    const r=await fetch('/api/video-apply-meta',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({file, meta})});
+    const j=await r.json();
+    if(!j.ok){msg.style.color='var(--err)';msg.textContent='❌ '+(j.error||'填充失败');return;}
+    const covers=j.covers||{};
+    // 刷新后表单仍保持空；本次解析结果直接写进当前卡片，不依赖 json 回填
+    const card=document.querySelector(`.vcard[data-file="${CSS.escape(file)}"]`)
+      || document.querySelector('#videoList .vcard');
+    if(j.video){
+      const idx=VIDEO_ITEMS.findIndex(x=>x.file===file);
+      if(idx>=0) VIDEO_ITEMS[idx]=j.video;
+      if(card) card._video=j.video;
+    }
+    fillVideoCardFromMeta(card, j.video, j.normalized, covers);
+    persistVideoForm(card);
+    msg.style.color='var(--ok)';
+    msg.textContent='✅ 已填充「'+(j.video&&j.video.name||'')+'」：标题/话题/正文已写入；'
+      +(covers.portrait?'竖封面 '+covers.portrait.split(/[/\\\\]/).pop()+'；':'')
+      +(covers.landscape?'横封面 '+covers.landscape.split(/[/\\\\]/).pop():'');
+  }catch(e){msg.style.color='var(--err)';msg.textContent='❌ 请求失败: '+e.message;}
+  finally{btn.disabled=false;}
 }
 
 function videoCard(v,i){
-  const coverInput=esc(v.cover_cfg||'');
-  const coverPrev=v.cover
-    ? `<img class="vcoverimg" src="/api/img?path=${encodeURIComponent(v.cover)}" alt="封面">`
-    : `<div class="vcoverimg vcovernone">无封面<br>平台自动抽帧</div>`;
-  const card=el(`<div class="vcard">
-    <div class="vhead">
-      <b>${esc(v.name)}</b>
-      <span class="vmeta">.${esc(v.ext.slice(1))} · ${v.size_mb}MB · ${esc(v.mtime||'')}</span>
-      <span class="vbadge">${v.has_json?'📄 已配置':'📝 未配置'}</span>
-      ${v.cover?'<span class="vbadge ok">🖼 封面就绪</span>':'<span class="vbadge">无封面（平台自动抽帧）</span>'}
-    </div>
+  // 临时上传：刷新后标题/话题/正文留空；视频/封面路径给默认可手改
+  const fileVal=esc(v.file||DEFAULT_VIDEO_FILE);
+  const card=el(`<div class="vcard" data-file="${fileVal}">
     <div class="vbody">
       <div class="vgrid">
-        <label>标题<input class="vtitle" value="${esc(v.title)}" placeholder="必填，建议 30 字内"></label>
-        <label>话题（逗号分隔）<input class="vtags" value="${esc((v.tags||[]).map(t=>t.replace(/^#/,'')).join(','))}" placeholder="话题一,话题二"></label>
-        <label style="grid-column:1/-1">正文<textarea class="vdesc" rows="3">${esc(v.desc||'')}</textarea></label>
-        <label>封面图路径（留空=自动找 名字-cover.jpg / 名字.jpg）<input class="vcover" value="${coverInput}" placeholder="${esc(v.cover||'自动配对')}"></label>
-        <label>定时（留空=立即发布）<input class="vsched" value="${esc(v.schedule||'')}" placeholder="YYYY-MM-DD HH:MM"></label>
+        <label style="grid-column:1/-1">视频路径
+          <div class="pathrow">
+            <input class="vfile" value="${fileVal}" placeholder="${esc(DEFAULT_VIDEO_FILE)}">
+            <button type="button" class="ghost vpick-video">选择文件</button>
+            <input type="file" class="vfilepick" accept="video/*,.mp4,.mov,.mkv,.webm,.avi">
+          </div>
+        </label>
+        <label>标题<input class="vtitle" value="" placeholder="只要项目名，如 huashu-art-motion"></label>
+        <label>话题（逗号分隔）<input class="vtags" value="" placeholder="话题一,话题二"></label>
+        <label style="grid-column:1/-1">正文<textarea class="vdesc" rows="3"></textarea></label>
+        <label>封面图路径
+          <div class="pathrow">
+            <input class="vcover" value="${esc(DEFAULT_VIDEO_COVER)}" placeholder="${esc(DEFAULT_VIDEO_COVER)}">
+            <button type="button" class="ghost vpick-cover">选择文件</button>
+            <input type="file" class="vcoverpick" accept="image/*,.jpg,.jpeg,.png,.webp">
+          </div>
+        </label>
+        <label class="schedwrap">⏰ 定时发布
+          <label class="schedtoggle"><input type="checkbox" class="schedcheck" onchange="const w=this.closest('.schedwrap'); const t=w.querySelector('.schedinput'); t.disabled=!this.checked; if(!this.checked) t.value='';">勾选后选择时间预约（适用抖音/快手/小红书）；不勾则立即发布</label>
+          <input type="datetime-local" class="schedinput" value="" step="60" disabled>
+        </label>
       </div>
-      <div class="vcoverbox" title="封面预览">${coverPrev}</div>
+      <div class="vcoverbox" title="封面预览"><div class="vcoverimg vcovernone">封面预览<br>解析后显示</div></div>
     </div>
     <div class="cfg vrow">
       <label class="pick"><input type="radio" class="pickbox" name="vplat${i}" value="douyin" checked>抖音</label>
@@ -621,19 +885,94 @@ function videoCard(v,i){
     <img class="preview-img">
     <pre class="log"></pre>
   </div>`);
+  card._video=v;
   card.querySelector('.vsave').onclick=()=>saveVideoConfig(v,card);
   card.querySelector('.vrun').onclick=()=>runVideo(v,card);
+  bindMediaPicker(card, 'video');
+  bindMediaPicker(card, 'cover');
   return card;
+}
+
+function bindMediaPicker(card, kind){
+  const pickBtn=card.querySelector(kind==='video'?'.vpick-video':'.vpick-cover');
+  const fileInput=card.querySelector(kind==='video'?'.vfilepick':'.vcoverpick');
+  const pathInput=card.querySelector(kind==='video'?'.vfile':'.vcover');
+  const status=card.querySelector('.status');
+  if(!pickBtn||!pathInput) return;
+
+  // 封面：系统对话框记源路径（不克隆）。视频仍可走浏览器选文件→_uploads 克隆。
+  const useSourcePath = (kind === 'cover');
+
+  pickBtn.onclick=async (e)=>{
+    e.preventDefault();
+    if(useSourcePath){
+      pickBtn.disabled=true;
+      if(status){status.className='status running';status.textContent='⏳ 请在弹出的窗口里选择封面…';}
+      try{
+        const r=await fetch('/api/pick-media',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'cover'})});
+        const j=await r.json();
+        if(j.cancelled){ if(status){status.className='status';status.textContent='已取消选择';} return; }
+        if(!j.ok){ if(status){status.className='status error';status.textContent='❌ '+(j.error||'选择失败');} return; }
+        pathInput.value=j.file||'';
+        if(card._video){ card._video.cover=j.file||''; card._video.cover_portrait=''; card._video.cover_landscape=''; }
+        const box=card.querySelector('.vcoverbox');
+        if(box && j.file){
+          box.innerHTML=`<img class="vcoverimg" src="/api/img?path=${encodeURIComponent(j.file)}&t=${Date.now()}" alt="封面">`;
+        }
+        try{ persistVideoForm(card); }catch(err){}
+        if(status){status.className='status success';status.textContent='✅ 已记住封面源路径（可替换更新）：'+(j.file||'');}
+      }catch(err){
+        if(status){status.className='status error';status.textContent='❌ 选择失败: '+err.message;}
+      }finally{
+        pickBtn.disabled=false;
+      }
+      return;
+    }
+    if(fileInput) fileInput.click();
+  };
+
+  if(!fileInput) return;
+  fileInput.onchange=async()=>{
+    const f=fileInput.files&&fileInput.files[0];
+    fileInput.value='';
+    if(!f) return;
+    pickBtn.disabled=true;
+    if(status){status.className='status running';status.textContent='⏳ 正在上传'+(kind==='video'?'视频':'封面')+'…';}
+    try{
+      const fd=new FormData();
+      fd.append('file', f, f.name);
+      const r=await fetch('/api/upload-media?kind='+encodeURIComponent(kind),{method:'POST',body:fd});
+      const j=await r.json();
+      if(!j.ok){ if(status){status.className='status error';status.textContent='❌ '+(j.error||'上传失败');} return; }
+      pathInput.value=j.file||'';
+      if(kind==='video'){
+        card.dataset.file=j.file||'';
+        if(card._video) card._video.file=j.file||'';
+      }else if(kind==='cover'){
+        if(card._video){ card._video.cover=j.file||''; card._video.cover_portrait=''; card._video.cover_landscape=''; }
+        const box=card.querySelector('.vcoverbox');
+        if(box && j.file){
+          box.innerHTML=`<img class="vcoverimg" src="/api/img?path=${encodeURIComponent(j.file)}" alt="封面">`;
+        }
+      }
+      if(status){status.className='status success';status.textContent='✅ 已选择并保存到本地：'+(j.name||j.file||'');}
+    }catch(err){
+      if(status){status.className='status error';status.textContent='❌ 上传失败: '+err.message;}
+    }finally{
+      pickBtn.disabled=false;
+    }
+  };
 }
 
 async function saveVideoConfig(v,card){
   const btn=card.querySelector('.vsave'), status=card.querySelector('.status');
+  const file=(card.querySelector('.vfile')?.value||'').trim()||v.file||DEFAULT_VIDEO_FILE;
   const body={
-    file:v.file,
+    file,
     title:card.querySelector('.vtitle').value.trim(),
     desc:card.querySelector('.vdesc').value,
     tags:parseTagInput(card.querySelector('.vtags').value),
-    schedule:card.querySelector('.vsched').value.trim(),
+    schedule:readScheduleValue(card),
     cover:card.querySelector('.vcover').value.trim()
   };
   if(!body.title){status.className='status error';status.textContent='❌ 标题不能为空';return;}
@@ -642,7 +981,14 @@ async function saveVideoConfig(v,card){
     const r=await fetch('/api/video-config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const j=await r.json();
     if(!r.ok){status.className='status error';status.textContent='❌ '+(j.error||'保存失败');return;}
-    status.className='status success';status.textContent='✅ 配置已写入 '+v.name+'.json（下次刷新自动带入）';
+    if(j.cover_portrait) v.cover_portrait=j.cover_portrait;
+    if(j.cover_landscape) v.cover_landscape=j.cover_landscape;
+    if(body.cover) v.cover=body.cover;
+    v.file=file; v.title=body.title; v.desc=body.desc; v.tags=body.tags; v.schedule=body.schedule;
+    persistVideoForm(card);
+    status.className='status success';
+    status.textContent='✅ 配置已写入 '+v.name+'.json'
+      +(j.cover_portrait?'（已生成横竖封面）':'');
   }catch(e){status.className='status error';status.textContent='❌ 请求失败: '+e.message;}
   finally{btn.disabled=false;}
 }
@@ -651,15 +997,22 @@ async function runVideo(v,card){
   const platform=card.querySelector('input[name^="vplat"]:checked').value;
   const publish=card.querySelector('input[name^="vmode"]:checked').value==='publish';
   const runBtn=card.querySelector('.vrun'), status=card.querySelector('.status'), log=card.querySelector('.log'), img=card.querySelector('.preview-img');
+  const videoPath=(card.querySelector('.vfile')?.value||'').trim()||v.file||DEFAULT_VIDEO_FILE;
   const task={
-    video:v.file,
+    video:videoPath,
     title:card.querySelector('.vtitle').value.trim(),
     note:card.querySelector('.vdesc').value,
     tags:parseTagInput(card.querySelector('.vtags').value),
-    schedule:card.querySelector('.vsched').value.trim(),
-    cover:card.querySelector('.vcover').value.trim()||v.cover||''
+    schedule:readScheduleValue(card),
+    cover:card.querySelector('.vcover').value.trim()||v.cover||DEFAULT_VIDEO_COVER,
+    cover_portrait:v.cover_portrait||'',
+    cover_landscape:v.cover_landscape||''
   };
   if(!task.title){status.className='status error';status.textContent='❌ 标题不能为空';return;}
+  // 运行前先记住本次提交配置，刷新后可回填
+  v.file=videoPath; v.title=task.title; v.desc=task.note; v.tags=task.tags;
+  v.schedule=task.schedule; v.cover=task.cover;
+  persistVideoForm(card);
   runBtn.disabled=true;
   log.className='log show'; log.textContent='';
   img.className='preview-img';
@@ -693,12 +1046,38 @@ async function runVideo(v,card){
   es.onerror=()=>{ es.close(); runBtn.disabled=false; };
 }
 
+// ── 顶部子夹：图文 / 视频 ───────────────────────────────────
+const TAB_HINT={
+  note:'粘贴 JSON → 生成任务 → 选平台 → 运行（预览模式，不自动发布）',
+  video:'粘贴视频配置 → 解析填充 → 选平台 → 运行（预览模式，不自动发布）'
+};
+function switchTab(name){
+  const tab=name==='video'?'video':'note';
+  document.body.dataset.tab=tab;
+  document.querySelectorAll('.tabs button').forEach(btn=>{
+    const on=btn.dataset.tab===tab;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', on?'true':'false');
+  });
+  document.querySelectorAll('.tab-pane').forEach(pane=>{
+    pane.classList.toggle('active', pane.id==='tab-'+tab);
+  });
+  document.getElementById('pageHint').textContent=TAB_HINT[tab];
+  try{localStorage.setItem('sau_console_tab', tab);}catch(e){}
+  if(tab==='video') loadVideos();
+}
+document.querySelectorAll('.tabs button').forEach(btn=>{
+  btn.onclick=()=>switchTab(btn.dataset.tab);
+});
+
 // 初始填充示例
 document.getElementById('jsonInput').value=SAMPLE;
 checkCdp();
 // 先加载默认 BGM/发布时间，再渲染已有任务（确保历史卡片也自动填上默认值）
 loadDefaults().then(()=>loadTasks());   // 刷新后恢复已导入的任务列表
-loadVideos();                            // 加载视频列表（约定目录 videos\）
+let initTab='note';
+try{initTab=localStorage.getItem('sau_console_tab')||'note';}catch(e){}
+switchTab(initTab);                      // 默认图文；记住上次选中的子夹
 </script>
 </body>
 </html>

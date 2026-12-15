@@ -52,6 +52,17 @@ def register(platform_parsers):
         help="Exact Douyin self-declaration option text; omitted means do not set one",
     )
     upload_video_parser.add_argument("--collection", default=None, help="Optional collection name to add the work into (must already exist)")
+    upload_video_parser.add_argument(
+        "--cdp-url",
+        default=None,
+        help="连接已启动调试端口的真实 Chrome（如 http://127.0.0.1:9222），直接驱动你的 Chrome 而非另起无头浏览器；"
+             "需你先以 --remote-debugging-port=9222 启动 Chrome",
+    )
+    upload_video_parser.add_argument(
+        "--no-publish",
+        action="store_true",
+        help="预览模式：完成视频/标题/标签/封面/预约时间设置后，不点击「发布」，仅截图与回读预约时间供核对",
+    )
     add_runtime_flags(upload_video_parser)
 
     upload_note_parser = douyin_actions.add_parser("upload-note", help="Upload one note to Douyin")
@@ -100,6 +111,8 @@ class DouyinVideoUploadRequest:
     headless: bool = True
     declaration: str | None = None
     collection_name: str | None = None
+    cdp_url: str | None = None
+    no_publish: bool = False
 
 
 @dataclass(slots=True)
@@ -133,7 +146,7 @@ async def check_douyin_account(account_name: str) -> bool:
 
 async def upload_video(request: DouyinVideoUploadRequest) -> Path:
     account_file = resolve_account_file("douyin", request.account_name)
-    is_ready = await douyin_setup(str(account_file), handle=False)
+    is_ready = await douyin_setup(str(account_file), handle=False, cdp_url=request.cdp_url)
     if not is_ready:
         raise RuntimeError(
             f"Douyin cookie is missing or expired: {account_file}. Run `sau douyin login --account {request.account_name}` first."
@@ -159,6 +172,8 @@ async def upload_video(request: DouyinVideoUploadRequest) -> Path:
         debug=request.debug,
         headless=request.headless,
         collection_name=request.collection_name,
+        cdp_url=request.cdp_url,
+        no_publish=request.no_publish,
     )
     await app.douyin_upload_video()
     return account_file
@@ -225,6 +240,8 @@ async def run(args):
             debug=args.debug,
             headless=args.headless,
             collection_name=args.collection,
+            cdp_url=args.cdp_url,
+            no_publish=args.no_publish,
         )
         await upload_video(request)
         print(f"Douyin video upload submitted: {request.video_file}")

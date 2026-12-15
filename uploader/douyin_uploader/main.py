@@ -5,6 +5,7 @@ import asyncio
 import inspect
 import os
 import sys
+import time
 from pathlib import Path
 
 from patchright.async_api import Page
@@ -27,6 +28,128 @@ DOUYIN_PUBLISH_STRATEGY_SCHEDULED = "scheduled"
 
 def _msg(emoji: str, text: str) -> str:
     return f"{emoji} {text}"
+
+
+async def _clear_viewport_emulation(page: Page) -> None:
+    """清掉 Playwright 注入的 DeviceMetrics，避免 CDP 标签出现「整页缩小 + 超长滚动条」。
+
+    同时 Page.setBypassCSP：当前 Chrome 会话里抖音 CSP 会拦 blob: Worker，
+    本地抽帧/解析卡住时表现为「文件解析中 0%」。
+    """
+    try:
+        session = await page.context.new_cdp_session(page)
+        await session.send("Emulation.clearDeviceMetricsOverride")
+        try:
+            await session.send("Emulation.setPageScaleFactor", {"pageScaleFactor": 1})
+        except Exception:
+            pass
+        try:
+            await session.send("Page.setBypassCSP", {"enabled": True})
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+
+async def _set_input_files_via_cdp(page: Page, css_selector: str, file_path: str) -> None:
+    """用 CDP DOM.setFileInputFiles 注入本机路径（不经 WebSocket 传字节）。
+
+    抖音创作者页在 CDP + set_input_files 时常出现「文件解析中 0%」一直不动；
+    直接塞本地绝对路径更接近手动选文件。
+    优先匹配 accept 含 video 的 input（同 class 下还有封面图 input）。
+    """
+    abs_path = str(Path(file_path).expanduser().resolve())
+    if not Path(abs_path).is_file():
+        raise FileNotFoundError(f"视频文件不存在: {abs_path}")
+    session = await page.context.new_cdp_session(page)
+    doc = await session.send("DOM.getDocument", {"depth": -1, "pierce": True})
+    root_id = doc["root"]["nodeId"]
+    node_id = 0
+    # 1) 显式选择器
+    try:
+        node = await session.send(
+            "DOM.querySelector",
+            {"nodeId": root_id, "selector": css_selector},
+        )
+        node_id = node.get("nodeId") or 0
+    except Exception:
+        node_id = 0
+    # 2) 若点到的是图片框或没命中：在全部 file input 里找 accept*=video
+    def _accept_of(attrs: list) -> str:
+        for i in range(0, len(attrs) - 1, 2):
+            if attrs[i] == "accept":
+                return attrs[i + 1] or ""
+        return ""
+
+    if node_id:
+        try:
+            desc = await session.send("DOM.describeNode", {"nodeId": node_id})
+            acc = _accept_of(desc.get("node", {}).get("attributes") or [])
+            if acc and "video" not in acc and "image" in acc:
+                node_id = 0
+        except Exception:
+            pass
+    if not node_id:
+        q = await session.send(
+            "DOM.querySelectorAll",
+            {"nodeId": root_id, "selector": "input[type='file']"},
+        )
+        for nid in q.get("nodeIds") or []:
+            try:
+                desc = await session.send("DOM.describeNode", {"nodeId": nid})
+                acc = _accept_of(desc.get("node", {}).get("attributes") or [])
+            except Exception:
+                continue
+            if "video" in acc:
+                node_id = nid
+                break
+        if not node_id and (q.get("nodeIds") or []):
+            node_id = q["nodeIds"][-1]
+    if not node_id:
+        raise RuntimeError(f"CDP 未找到上传 input: {css_selector}")
+    await session.send("DOM.setFileInputFiles", {"files": [abs_path], "nodeId": node_id})
+
+
+async def _read_chosen_file_info(page: Page) -> dict | None:
+    """读取页面上当前选中的视频文件名/大小，用于确认注入是否成功。"""
+    try:
+        return await page.evaluate(
+            """() => {
+                const inputs = Array.from(document.querySelectorAll('input[type=file]'));
+                for (const i of inputs) {
+                  const f = i.files && i.files[0];
+                  if (f && ((i.accept || '').includes('video') || /\\.mp4|\\.mov|\\.webm/i.test(f.name||''))) {
+                    return { name: f.name, size: f.size, accept: i.accept || '' };
+                  }
+                }
+                for (const i of inputs) {
+                  const f = i.files && i.files[0];
+                  if (f) return { name: f.name, size: f.size, accept: i.accept || '' };
+                }
+                return null;
+            }"""
+        )
+    except Exception:
+        return None
+
+
+async def _open_creator_page(context, *, use_cdp: bool) -> Page:
+    """打开/复用创作者页。CDP 下优先复用已有标签，并取消强制视口。"""
+    page = None
+    if use_cdp:
+        for p in context.pages:
+            try:
+                url = p.url or ""
+            except Exception:
+                continue
+            if "creator.douyin.com" in url:
+                page = p
+                break
+    if page is None:
+        page = await context.new_page()
+    if use_cdp:
+        await _clear_viewport_emulation(page)
+    return page
 
 
 async def _read_verify_code(code_file: str) -> str:
@@ -283,7 +406,8 @@ async def douyin_cookie_gen(
 ):
     async with async_playwright() as playwright:
         if cdp_url:
-            browser = await playwright.chromium.connect_over_cdp(cdp_url)
+            # is_local=True：本机 Chrome 走路径注入，避免 CDP 传文件字节（大视频易卡 0%/失败）
+            browser = await playwright.chromium.connect_over_cdp(cdp_url, is_local=True)
             context = browser.contexts[0] if browser.contexts else await browser.new_context()
             should_close_context = False
         else:
@@ -361,7 +485,12 @@ class DouYinBaseUploader(BaseVideoUploader):
     async def validate_base_args(self):
         if not os.path.exists(self.account_file):
             raise RuntimeError(f"cookie文件不存在，请先完成抖音登录: {self.account_file}")
-        if not await cookie_auth(self.account_file):
+        # 控制台传了 cdp_url 时，真实登录在用户 Chrome 里；再 launch 隔离 Chromium 探活
+        # 容易撞反爬被误判「cookie 失效」（cookie 文件本身往往仍有效）。
+        cdp = getattr(self, "cdp_url", None)
+        if cdp:
+            douyin_logger.info(_msg("🔗", "CDP 模式：跳过 cookie 文件探活，复用你已登录的 Chrome"))
+        elif not await cookie_auth(self.account_file):
             raise RuntimeError(f"cookie文件已失效，请先完成抖音登录: {self.account_file}")
         if self.publish_strategy not in {DOUYIN_PUBLISH_STRATEGY_IMMEDIATE, DOUYIN_PUBLISH_STRATEGY_SCHEDULED}:
             raise ValueError(f"不支持的发布策略: {self.publish_strategy}")
@@ -692,6 +821,8 @@ class DouYinVideo(DouYinBaseUploader):
         debug: bool = DEBUG_MODE,
         headless: bool = LOCAL_CHROME_HEADLESS,
         declaration: str | None = None,
+        cdp_url: str | None = None,
+        no_publish: bool = False,
     ):
         super().__init__(
             publish_date=publish_date,
@@ -710,6 +841,8 @@ class DouYinVideo(DouYinBaseUploader):
         self.desc = desc or ""
         self.collection_name = collection_name
         self.declaration = declaration.strip() if declaration and declaration.strip() else None
+        self.cdp_url = cdp_url
+        self.no_publish = no_publish
 
     async def apply_self_declaration(self, page: Page) -> None:
         if not self.declaration:
@@ -832,14 +965,92 @@ class DouYinVideo(DouYinBaseUploader):
             raise ValueError("视频模式下，title 是必须的")
 
         self.file_path = str(self.validate_video_file(self.file_path))
+        converted = self.ensure_h264_mp4(self.file_path)
+        if str(converted) != str(self.file_path):
+            if Path(converted).name.endswith("-nocolr.mp4") or "-nocolr" in Path(converted).stem:
+                douyin_logger.info(
+                    _msg("🎬", f"已去掉 MP4 colr/ICC（避免抖音「文件解析中 0%」）: {converted}")
+                )
+            else:
+                douyin_logger.info(_msg("🎬", f"源视频编码不适合抖音，已转 H.264: {converted}"))
+            self.file_path = str(converted)
         if self.thumbnail_landscape_path:
             self.thumbnail_landscape_path = str(self.validate_image_file(self.thumbnail_landscape_path))
         if self.thumbnail_portrait_path:
             self.thumbnail_portrait_path = str(self.validate_image_file(self.thumbnail_portrait_path))
 
+    async def _upload_video_via_chooser(self, page: Page, *, prefer_click_texts: list[str] | None = None) -> None:
+        """用「点击 → file_chooser」选文件，贴近手动上传。
+
+        直接 set_input_files 在抖音创作者页经常只跳转编辑页、实际上传/转码卡住或失败
+        （封面上传注释里已踩过坑）。CDP 下也绝不能点会弹出原生系统对话框却无人应答的按钮。
+        """
+        prefer_click_texts = prefer_click_texts or [
+            "点击上传",
+            "上传视频",
+        ]
+        try:
+            await page.keyboard.press("Escape")
+            await page.wait_for_timeout(150)
+        except Exception:
+            pass
+
+        async with page.expect_file_chooser(timeout=12000) as fc_info:
+            clicked = False
+            for text in prefer_click_texts:
+                loc = page.get_by_text(text, exact=False).first
+                try:
+                    if await loc.count() and await loc.is_visible():
+                        # 「重新上传」在失败卡片上可点，但要走 chooser，不要让系统对话框悬空
+                        await loc.click(timeout=3000, force=True)
+                        clicked = True
+                        break
+                except Exception:
+                    continue
+            if not clicked:
+                # 点上传卡片/虚线框
+                for sel in (
+                    '[class*="upload-card"]',
+                    '[class*="upload-btn"]',
+                    '[class*="drag"]',
+                    "div[class^='container'] label",
+                ):
+                    box = page.locator(sel).first
+                    try:
+                        if await box.count() and await box.is_visible():
+                            await box.click(timeout=3000, force=True)
+                            clicked = True
+                            break
+                    except Exception:
+                        continue
+            if not clicked:
+                # 最后手段：JS 点隐藏 input（仍包在 file_chooser 里）
+                inp = page.locator("input[type='file'][accept*='video'], input[class*='upload-btn-input']").first
+                await inp.evaluate("el => el.click()")
+        chooser = await fc_info.value
+        await chooser.set_files(self.file_path)
+
     async def handle_upload_error(self, page):
         douyin_logger.warning(_msg("😵", "视频上传摔了一跤，小人马上重新上传"))
-        await page.locator('div.progress-div [class^="upload-btn-input"]').set_input_files(self.file_path)
+        # 优先 CDP 本机路径注入；不要点页面「重新上传」（会弹无人值守的系统对话框）。
+        for sel in (
+            "input[type='file'][accept*='video']",
+            "input[class*='upload-btn-input'][accept*='video']",
+            "div.progress-div input[type='file']",
+            "input[class*='upload-btn-input']",
+        ):
+            try:
+                await _set_input_files_via_cdp(page, sel, self.file_path)
+                return
+            except Exception:
+                continue
+        upload_input = page.locator(
+            "div.progress-div input[type='file'][accept*='video'], "
+            "input[type='file'][accept*='video'], "
+            "input[class*='upload-btn-input']"
+        ).first
+        await upload_input.wait_for(state="attached", timeout=15000)
+        await upload_input.set_input_files(self.file_path)
 
     async def handle_auto_video_cover(self, page):
         if await page.get_by_text("请设置封面后再发布").first.is_visible():
@@ -933,8 +1144,8 @@ class DouYinVideo(DouYinBaseUploader):
         if await cover_upload.count() == 0:
             cover_upload = cover_locator.locator("input.semi-upload-hidden-input").last
 
+        # 竖/横封面可同时设置：先竖后横；只给一张时也走对应 tab。
         if self.thumbnail_portrait_path:
-            # 弹窗默认就在“设置竖封面”页；防御性点一下 tab（已激活则忽略）
             try:
                 await cover_locator.get_by_text("设置竖封面", exact=True).first.click(timeout=3000)
                 await page.wait_for_timeout(800)
@@ -943,12 +1154,18 @@ class DouYinVideo(DouYinBaseUploader):
             await cover_upload.set_input_files(self.thumbnail_portrait_path)
             await page.wait_for_timeout(3000)
             douyin_logger.info(_msg("🖼️", "竖版封面已上传到预览"))
-        elif self.thumbnail_landscape_path:
+        if self.thumbnail_landscape_path:
             try:
                 await cover_locator.get_by_text("设置横封面", exact=True).first.click(timeout=3000)
                 await page.wait_for_timeout(800)
             except Exception:
                 pass
+            # 切到横封面后 input 可能重建，重新定位上传框
+            cover_upload = cover_locator.locator(
+                '.semi-upload:has(.semi-upload-drag-area-main-text) input.semi-upload-hidden-input'
+            ).first
+            if await cover_upload.count() == 0:
+                cover_upload = cover_locator.locator("input.semi-upload-hidden-input").last
             await cover_upload.set_input_files(self.thumbnail_landscape_path)
             await page.wait_for_timeout(3000)
             douyin_logger.info(_msg("🖼️", "横版封面已上传到预览"))
@@ -1019,86 +1236,341 @@ class DouYinVideo(DouYinBaseUploader):
 
     async def upload(self, playwright: Playwright) -> None:
         douyin_logger.info(_msg("🧍", "小人先检查 cookie、视频文件、封面和发布时间"))
+        # 控制台有 cdp_url → 默认走你已登录的 Chrome（与图文一致）。
+        # 独立 Chromium + cookie 探活会误判失效并乱开窗口；大文件 CDP 问题用 is_local=True 缓解。
+        # 若强制上游同款 launch：设 DOUYIN_VIDEO_FORCE_LAUNCH=1
+        use_cdp = bool(self.cdp_url) and os.environ.get("DOUYIN_VIDEO_FORCE_LAUNCH", "").lower() not in (
+            "1", "true", "yes",
+        )
         await self.validate_upload_args()
         douyin_logger.info(_msg("🥳", "上传前检查通过"))
 
-        browser = await playwright.chromium.launch(headless=self.headless, channel="chromium", args=["--no-sandbox", "--disable-blink-features=AutomationControlled"])
-        context = await browser.new_context(
-            storage_state=f"{self.account_file}",
-            permissions=["geolocation"],
-        )
+        if use_cdp:
+            douyin_logger.info(_msg("🔗", f"通过 CDP 连接你的 Chrome: {self.cdp_url}"))
+            browser = await playwright.chromium.connect_over_cdp(self.cdp_url, is_local=True)
+            context = browser.contexts[0] if browser.contexts else await browser.new_context(
+                storage_state=f"{self.account_file}",
+                permissions=["geolocation"],
+            )
+            should_close_browser = False
+        else:
+            douyin_logger.info(_msg("🧩", "视频上传使用独立 Chromium + cookie 文件（DOUYIN_VIDEO_FORCE_LAUNCH）"))
+            launch_headless = False if self.no_publish else self.headless
+            browser = await playwright.chromium.launch(
+                headless=launch_headless,
+                channel="chromium",
+                args=["--no-sandbox", "--disable-blink-features=AutomationControlled"],
+            )
+            context = await browser.new_context(
+                storage_state=f"{self.account_file}",
+                permissions=["geolocation"],
+            )
+            should_close_browser = True
         context = await set_init_script(context)
 
-        page = await context.new_page()
+        page = await _open_creator_page(context, use_cdp=use_cdp)
+        # setBypassCSP 只对「之后的导航」生效，必须先于 goto
+        if use_cdp:
+            await _clear_viewport_emulation(page)
         await page.goto("https://creator.douyin.com/creator-micro/content/upload", wait_until="domcontentloaded", timeout=90000)
-        douyin_logger.info(_msg("🏃", f"小人开始搬运视频: {self.title}.mp4"))
+        if use_cdp:
+            await _clear_viewport_emulation(page)
+        douyin_logger.info(_msg("🏃", f"小人开始搬运视频: {self.title} <- {self.file_path}"))
         douyin_logger.info(_msg("🧭", "小人正在赶往上传主页"))
-        await page.wait_for_url("https://creator.douyin.com/creator-micro/content/upload", timeout=90000)
+        await page.wait_for_url("**/creator-micro/content/upload**", timeout=90000)
 
         # ── 进入页面后可能弹身份验证（短信验证码）或被踢到登录页 ──
         await page.wait_for_timeout(2000)
 
-        # 确认已经在上传页（非登录页），再找上传 input
-        # 用更精确的选择器避免匹配到登录表单的 input
-        upload_input = page.locator("input.upload-btn-input, div[class^='container'] input[accept]").first
-        if not await upload_input.count():
-            # 兜底：排除登录页的 input
-            upload_input = page.locator("div[class^='container'] input[type='file'], div[class^='container'] input.upload-input").first
-        if not await upload_input.count():
-            # 最终兜底
-            upload_input = page.locator("div[class^='container'] input").first
-        await upload_input.wait_for(state="attached", timeout=60000)
-        await upload_input.set_input_files(self.file_path)
-
-        while True:
-            try:
-                await page.wait_for_url(
-                    "https://creator.douyin.com/creator-micro/content/publish?enter_from=publish_page",
-                    timeout=3000,
-                )
-                douyin_logger.info(_msg("🥳", "已经进入 version_1 发布页面"))
-                break
-            except Exception:
-                try:
-                    await page.wait_for_url(
-                        "https://creator.douyin.com/creator-micro/content/post/video?enter_from=publish_page",
-                        timeout=3000,
-                    )
-                    douyin_logger.info(_msg("🥳", "已经进入 version_2 发布页面"))
+        # 登录页探测：cookie 失效时会出现「手机号登录/扫码登录/+86」
+        try:
+            on_login = False
+            for txt in ("手机号登录", "扫码登录", "验证码登录"):
+                loc = page.get_by_text(txt, exact=False).first
+                if await loc.count() and await loc.is_visible():
+                    on_login = True
                     break
+            if not on_login and await page.locator('input[name="web-login-area-code-input"]').count():
+                on_login = True
+            if on_login:
+                try:
+                    await page.screenshot(path=os.path.join(BASE_DIR, "progress_login_required.png"))
                 except Exception:
-                    douyin_logger.debug(_msg("🧍", "还没进到视频发布页面，小人继续等一会"))
-                    await asyncio.sleep(0.5)
+                    pass
+                raise RuntimeError(
+                    f"抖音 cookie 已失效或未登录（当前落在登录页 URL={page.url}）。"
+                    f"请先执行：sau douyin login --account <别名>，或用已登录的 Chrome CDP 并设置 DOUYIN_VIDEO_USE_CDP=1"
+                )
+        except RuntimeError:
+            raise
+        except Exception:
+            pass
 
-        await asyncio.sleep(1)
-        douyin_logger.info(_msg("✍️", "小人开始填标题、描述和话题"))
-        await self.fill_title_and_description(page, self.title, self.desc, self.tags)
-        douyin_logger.info(_msg("🏷️", f"小人一共贴了 {len(self.tags)} 个话题"))
+        # 草稿提示：「你还有上次未发布的视频」→ 优先放弃，避免卡在上传页
+        try:
+            if await page.get_by_text("未发布的视频", exact=False).count():
+                for name in ("放弃", "继续编辑"):
+                    btn = page.get_by_role("button", name=name).first
+                    if not await btn.count():
+                        btn = page.get_by_text(name, exact=True).first
+                    if await btn.count() and await btn.is_visible():
+                        await btn.click(timeout=3000)
+                        await page.wait_for_timeout(800)
+                        douyin_logger.info(_msg("🧹", f"已处理「未发布视频」草稿提示：{name}"))
+                        break
+        except Exception:
+            pass
 
+        # 确保在「发布视频」而不是「发布图文」
+        try:
+            video_tab = page.get_by_text("发布视频", exact=True).first
+            if await video_tab.count() and await video_tab.is_visible():
+                await video_tab.click(timeout=3000)
+                await page.wait_for_timeout(600)
+        except Exception:
+            pass
+
+        # 只认文件上传框，禁止回退到任意 input（登录页 +86 区号框曾被误匹配）
+        # class 带 hash 后缀：upload-btn-input-XXXX，不能用精确 .upload-btn-input
+        upload_input = page.locator(
+            "input[type='file'][accept*='video'], "
+            "input[class*='upload-btn-input'][accept*='video'], "
+            "div[class*='container'] input[type='file'][accept*='video'], "
+            "input[class*='upload-btn-input'][type='file']"
+        ).first
+        if not await upload_input.count():
+            upload_input = page.locator("div[class*='container'] input[type='file']").first
+        if not await upload_input.count():
+            try:
+                await page.screenshot(path=os.path.join(BASE_DIR, "progress_no_upload_input.png"))
+            except Exception:
+                pass
+            raise RuntimeError(
+                f"未找到视频上传文件框（可能仍在登录/引导页）。URL={page.url}；文件={self.file_path}"
+            )
+        await upload_input.wait_for(state="attached", timeout=60000)
+        disk_size = Path(self.file_path).stat().st_size
+        # CDP：优先本机路径注入，避免「文件解析中 0%」假死
+        cdp_selectors = [
+            "input[type='file'][accept*='video']",
+            "input[class*='upload-btn-input'][accept*='video']",
+            "input[class*='upload-btn-input'][type='file']",
+            "div[class*='container'] input[type='file'][accept*='video']",
+        ]
+        injected = False
+        if use_cdp:
+            for sel in cdp_selectors:
+                try:
+                    await _set_input_files_via_cdp(page, sel, self.file_path)
+                    injected = True
+                    douyin_logger.info(_msg("📤", f"CDP 路径注入视频: {self.file_path} ({disk_size} bytes)"))
+                    break
+                except Exception as exc:
+                    douyin_logger.debug(_msg("⚠️", f"CDP 注入失败({sel}): {exc}"))
+        if not injected:
+            try:
+                await upload_input.set_input_files(self.file_path)
+                douyin_logger.info(_msg("📤", f"已选择本地视频文件，等待跳转发布页: {self.file_path}"))
+            except Exception as exc:
+                douyin_logger.warning(_msg("⚠️", f"set_input_files 失败，尝试 file_chooser: {exc}"))
+                await self._upload_video_via_chooser(page)
+                douyin_logger.info(_msg("📤", f"已通过文件选择器选中视频，等待跳转发布页: {self.file_path}"))
+        # 确认浏览器拿到的文件大小（0 或明显不对说明注入失败）
+        info = await _read_chosen_file_info(page)
+        if info:
+            douyin_logger.info(_msg("📦", f"页面已选中: {info.get('name')} size={info.get('size')}"))
+            if int(info.get("size") or 0) <= 0:
+                raise RuntimeError("视频文件注入后大小为 0，抖音会一直「文件解析中」；请重试或改用手动上传")
+            if abs(int(info.get("size") or 0) - disk_size) > max(4096, disk_size // 100):
+                douyin_logger.warning(
+                    _msg("⚠️", f"页面文件大小({info.get('size')})与磁盘({disk_size})不一致，上传可能卡住")
+                )
+        else:
+            douyin_logger.warning(_msg("⚠️", "未能读取 input.files，继续等待页面跳转"))
+
+        # 抖音跳转 URL 不一定带 ?enter_from=…；用宽松匹配 + 总超时，避免死循环
+        publish_wait_deadline = time.monotonic() + 180
+        last_url_log = ""
+        fail_grace_until = 0.0  # 点「重新上传」后短暂忽略失败文案，避免误杀
+        while True:
+            cur = page.url or ""
+            if "/creator-micro/content/publish" in cur:
+                douyin_logger.info(_msg("🥳", f"已经进入 version_1 发布页面: {cur}"))
+                break
+            if "/creator-micro/content/post/video" in cur:
+                douyin_logger.info(_msg("🥳", f"已经进入 version_2 发布页面: {cur}"))
+                break
+            # 上传失败 / 格式不支持等提示（先自动点「重新上传」重试一次）
+            if time.monotonic() >= fail_grace_until:
+                fail_texts = ["上传失败", "格式不支持", "不支持的视频", "文件损坏"]
+                for txt in fail_texts:
+                    try:
+                        loc = page.get_by_text(txt, exact=False).first
+                        if await loc.count() and await loc.is_visible():
+                            if not getattr(self, "_upload_retried", False):
+                                self._upload_retried = True
+                                fail_grace_until = time.monotonic() + 25
+                                douyin_logger.warning(_msg("😵", f"页面提示「{txt}」，尝试重新上传一次"))
+                                try:
+                                    await page.screenshot(path=os.path.join(BASE_DIR, "progress_upload_err.png"))
+                                except Exception:
+                                    pass
+                                await self.handle_upload_error(page)
+                                break
+                            try:
+                                await page.screenshot(path=os.path.join(BASE_DIR, "progress_upload_err.png"))
+                            except Exception:
+                                pass
+                            raise RuntimeError(
+                                f"抖音视频上传失败：页面提示「{txt}」。当前 URL={cur}；文件={self.file_path}"
+                            )
+                    except RuntimeError:
+                        raise
+                    except Exception:
+                        pass
+            if time.monotonic() >= publish_wait_deadline:
+                try:
+                    await page.screenshot(path=os.path.join(BASE_DIR, "progress_upload_timeout.png"))
+                except Exception:
+                    pass
+                raise RuntimeError(
+                    f"等待进入视频发布页超时(180s)。当前 URL={cur}；"
+                    f"请确认已登录、视频格式平台支持(建议 H.264 MP4)、并关掉未发布草稿弹窗。文件={self.file_path}"
+                )
+            if cur != last_url_log:
+                douyin_logger.info(_msg("🧍", f"还没进到视频发布页面，当前 URL={cur}"))
+                last_url_log = cur
+            else:
+                douyin_logger.debug(_msg("🧍", "还没进到视频发布页面，小人继续等一会"))
+            await asyncio.sleep(1.0)
+
+        # 先等视频真正传完，再填标题。失败态也带「重新上传」，必须排除「上传失败」。
+        upload_done_deadline = time.monotonic() + 300
+        upload_fail_retries = 0
+        last_progress_log = ""
+        parse_stuck_since: float | None = None
         while True:
             try:
-                number = await page.locator('[class^="long-card"] div:has-text("重新上传")').count()
-                if number > 0:
+                fail_loc = page.get_by_text("上传失败", exact=False).first
+                if await fail_loc.count() and await fail_loc.is_visible():
+                    if upload_fail_retries >= 1:
+                        try:
+                            await page.screenshot(path=os.path.join(BASE_DIR, "progress_upload_err.png"))
+                        except Exception:
+                            pass
+                        raise RuntimeError(
+                            f"抖音视频上传失败（已重试）。文件={self.file_path}；URL={page.url}"
+                        )
+                    upload_fail_retries += 1
+                    douyin_logger.error(_msg("😵", "检测到上传失败，准备重新注入文件"))
+                    await self.handle_upload_error(page)
+                    parse_stuck_since = None
+                    await asyncio.sleep(3)
+                    continue
+
+                # 「文件解析中」+ 0% 超过 45s：多半是 CDP 文件没注入好，尽快重试/报错，别干等 5 分钟
+                parsing = False
+                try:
+                    pl = page.get_by_text("文件解析中", exact=False).first
+                    parsing = await pl.count() > 0 and await pl.is_visible()
+                except Exception:
+                    parsing = False
+                at_zero = False
+                try:
+                    z = page.get_by_text("0%", exact=False).first
+                    at_zero = await z.count() > 0 and await z.is_visible()
+                except Exception:
+                    at_zero = False
+                if parsing and at_zero:
+                    if parse_stuck_since is None:
+                        parse_stuck_since = time.monotonic()
+                        douyin_logger.warning(_msg("⏳", "页面显示「文件解析中 0%」，开始计时…"))
+                    elif time.monotonic() - parse_stuck_since >= 45:
+                        if upload_fail_retries < 1 and use_cdp:
+                            upload_fail_retries += 1
+                            parse_stuck_since = None
+                            douyin_logger.error(_msg("😵", "解析卡住超过 45s，改用 CDP 路径重新注入"))
+                            for sel in cdp_selectors:
+                                try:
+                                    await _set_input_files_via_cdp(page, sel, self.file_path)
+                                    break
+                                except Exception:
+                                    continue
+                            await asyncio.sleep(3)
+                            continue
+                        try:
+                            await page.screenshot(path=os.path.join(BASE_DIR, "progress_parse_stuck.png"))
+                        except Exception:
+                            pass
+                        raise RuntimeError(
+                            "抖音一直停在「文件解析中 0%」。常见原因：CDP 注入的文件浏览器读不到，"
+                            "或视频编码不兼容。请换 H.264/yuv420p 短一点的成片，或在该 Chrome 里手动选一次文件。"
+                            f" 文件={self.file_path}"
+                        )
+                else:
+                    parse_stuck_since = None
+
+                # 成功信号：右侧预览出现可播放 video，或「重新上传」且无失败文案
+                has_video_preview = False
+                try:
+                    v = page.locator("video").first
+                    if await v.count() and await v.is_visible():
+                        has_video_preview = True
+                except Exception:
+                    pass
+                reupload = page.locator('[class^="long-card"] >> text=重新上传').first
+                if not await reupload.count():
+                    reupload = page.get_by_text("重新上传", exact=True).first
+                has_reupload = False
+                try:
+                    has_reupload = await reupload.count() > 0 and await reupload.is_visible()
+                except Exception:
+                    pass
+                if has_video_preview or has_reupload:
                     douyin_logger.success(_msg("🥳", "视频已经传完啦"))
                     break
-                douyin_logger.info(_msg("🏃", "小人正在努力上传视频"))
+
+                # 进度文案（便于区分「真的在传」还是「假等待」）
+                progress_hint = ""
+                try:
+                    prog = page.locator("text=/\\d{1,3}%/").first
+                    if await prog.count() and await prog.is_visible():
+                        progress_hint = (await prog.inner_text()).strip()[:20]
+                except Exception:
+                    pass
+                if parsing:
+                    progress_hint = (progress_hint + " 解析中").strip()
+                msg = f"小人正在努力上传视频{(' '+progress_hint) if progress_hint else ''}"
+                if msg != last_progress_log:
+                    douyin_logger.info(_msg("🏃", msg))
+                    last_progress_log = msg
+
+                if time.monotonic() >= upload_done_deadline:
+                    try:
+                        await page.screenshot(path=os.path.join(BASE_DIR, "progress_upload_timeout.png"))
+                    except Exception:
+                        pass
+                    raise RuntimeError(
+                        f"等待视频上传完成超时(300s)。文件={self.file_path}；URL={page.url}"
+                    )
                 await asyncio.sleep(2)
-                if await page.locator('div.progress-div > div:has-text("上传失败")').count():
-                    douyin_logger.error(_msg("😵", "检测到上传失败，小人准备重试"))
-                    await self.handle_upload_error(page)
+            except RuntimeError:
+                raise
             except Exception:
                 douyin_logger.debug(_msg("🧍", "小人还在等视频上传完成"))
                 await asyncio.sleep(2)
+
+        await asyncio.sleep(0.5)
+        douyin_logger.info(_msg("✍️", "小人开始填标题、描述和话题"))
+        await self.fill_title_and_description(page, self.title, self.desc, self.tags)
+        douyin_logger.info(_msg("🏷️", f"小人一共贴了 {len(self.tags)} 个话题"))
 
         if self.productLink and self.productTitle:
             douyin_logger.info(_msg("🛒", "小人正在设置商品链接"))
             await self.set_product_link(page, self.productLink, self.productTitle)
             douyin_logger.info(_msg("🥳", "商品链接设置完成"))
 
-        # 自主声明：本项目成片含 AI 生成内容（TTS 配音 / AI 字幕 / AI 前贴片），
-        # 按平台合规如实选「内容由AI生成」（与转载等并列，单选，无二级选项、无需填来源）。
-        if not self.declaration:
-            self.declaration = "内容由AI生成"
+        # 自主声明：仅当 CLI/调用方显式传入 --declaration 才设置；默认不点「自主声明」
         await self.apply_self_declaration(page)
 
         # 先归集：此时尚未打开封面弹窗，避免 dy-creator-content-portal 封面浮层拦截合集下拉
@@ -1115,6 +1587,26 @@ class DouYinVideo(DouYinBaseUploader):
 
         if self.publish_strategy == DOUYIN_PUBLISH_STRATEGY_SCHEDULED and self.publish_date != 0:
             await self.set_schedule_time_douyin(page, self.publish_date)
+
+        if self.no_publish:
+            try:
+                await page.evaluate("window.scrollTo(0, 0)")
+                await asyncio.sleep(1)
+                await page.screenshot(path=os.path.join(BASE_DIR, "progress_preview.png"))
+            except Exception:
+                pass
+            await context.storage_state(path=self.account_file)
+            douyin_logger.info("=" * 60)
+            douyin_logger.info(_msg("🛑", "预览模式：视频/标题/话题/封面/预约已就绪，progress_preview.png 已保存"))
+            if use_cdp:
+                douyin_logger.info(_msg("🛑", "未点击「发布」；CDP 模式下编辑器页保持打开，请核对后手动发布"))
+            else:
+                douyin_logger.info(
+                    _msg("🛑", "未点击「发布」；独立 Chromium 预览窗保持打开，请核对后手动点发布（勿关窗口）")
+                )
+            douyin_logger.info("=" * 60)
+            # 预览模式故意不关浏览器，方便人工核对
+            return
 
         sms_prompt_logged = False
         while True:
@@ -1161,8 +1653,10 @@ class DouYinVideo(DouYinBaseUploader):
         await context.storage_state(path=self.account_file)
         douyin_logger.success(_msg("🥳", "cookie 更新完毕"))
         await asyncio.sleep(2)
-        await context.close()
-        await browser.close()
+        if not self.cdp_url:
+            await context.close()
+            if should_close_browser:
+                await browser.close()
 
     async def douyin_upload_video(self):
         async with async_playwright() as playwright:
@@ -1542,7 +2036,7 @@ class DouYinNote(DouYinBaseUploader):
             # 复用默认 context 后 Playwright 不会在退出时关闭它，页面保持打开供手动核对/发布；
             # 且该 context 里就是用户已登录的抖音会话，无需再套 storage_state。
             douyin_logger.info(_msg("🔗", f"通过 CDP 连接你的 Chrome: {self.cdp_url}"))
-            browser = await playwright.chromium.connect_over_cdp(self.cdp_url)
+            browser = await playwright.chromium.connect_over_cdp(self.cdp_url, is_local=True)
             context = browser.contexts[0] if browser.contexts else await browser.new_context(
                 storage_state=f"{self.account_file}",
                 permissions=["geolocation"],
@@ -1559,8 +2053,10 @@ class DouYinNote(DouYinBaseUploader):
 
         upload_success = False
         try:
-            page = await context.new_page()
+            page = await _open_creator_page(context, use_cdp=bool(self.cdp_url))
             await page.goto("https://creator.douyin.com/creator-micro/content/upload", wait_until="domcontentloaded", timeout=90000)
+            if self.cdp_url:
+                await _clear_viewport_emulation(page)
             douyin_logger.info(_msg("🧭", "小人正在赶往图文发布页"))
             await page.wait_for_url("https://creator.douyin.com/creator-micro/content/upload", timeout=90000)
 
